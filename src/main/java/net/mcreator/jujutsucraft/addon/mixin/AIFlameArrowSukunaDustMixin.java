@@ -2,7 +2,6 @@ package net.mcreator.jujutsucraft.addon.mixin;
 
 import net.mcreator.jujutsucraft.addon.AddonGameRules;
 import net.mcreator.jujutsucraft.addon.ModNetworking;
-import net.mcreator.jujutsucraft.addon.logic.FugaDustLogic;
 import net.mcreator.jujutsucraft.addon.util.DomainAddonUtils;
 import net.mcreator.jujutsucraft.network.JujutsucraftModVariables;
 import net.mcreator.jujutsucraft.procedures.AIFlameArrowProcedure;
@@ -48,7 +47,7 @@ public abstract class AIFlameArrowSukunaDustMixin {
         // using the same capability access pattern as OpenSukunaFugaUseMixin.
         JujutsucraftModVariables.PlayerVariables vars = player.getCapability(JujutsucraftModVariables.PLAYER_VARIABLES_CAPABILITY, null).orElse(new JujutsucraftModVariables.PlayerVariables());
         int charId = (int) Math.round(vars.SecondTechnique ? vars.PlayerCurseTechnique2 : vars.PlayerCurseTechnique);
-        if (!FugaDustLogic.isFugaIdentity(charId, vars.PlayerSelectCurseTechnique)) {
+        if (!jjkbrp$isFugaIdentity(charId, vars.PlayerSelectCurseTechnique)) {
             return;
         }
         // applySukunaFugaDustReward checks the jjkbrp_sukuna_fuga_dust_locked_full
@@ -59,5 +58,9 @@ public abstract class AIFlameArrowSukunaDustMixin {
         if (ModNetworking.applySukunaFugaDustReward(player, entity)) {
             projectileData.putBoolean("jjkbrp_sukuna_fuga_dust_applied", true);
         }
+    }
+
+    private static boolean jjkbrp$isFugaIdentity(int charId, double selectId) {
+        return charId == 1 && Math.round(selectId) == 7;
     }
 }

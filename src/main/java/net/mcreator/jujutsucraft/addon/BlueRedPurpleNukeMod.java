@@ -15,11 +15,15 @@ import net.mcreator.jujutsucraft.addon.DomainMasteryCommands;
 import net.mcreator.jujutsucraft.addon.ModItems;
 import net.mcreator.jujutsucraft.addon.ModNetworking;
 import net.mcreator.jujutsucraft.addon.clash.ClashSubsystem;
+import net.mcreator.jujutsucraft.addon.combat.NpcHostilityCommands;
 import net.mcreator.jujutsucraft.addon.limb.LimbEntityRegistry;
 import net.mcreator.jujutsucraft.addon.limb.LimbGameplayHandler;
+import net.mcreator.jujutsucraft.addon.limb.LimbLossHandler;
 import net.mcreator.jujutsucraft.addon.logic.DustOverlayFormat;
 import net.mcreator.jujutsucraft.addon.logic.FugaCooldownClear;
 import net.mcreator.jujutsucraft.addon.logic.StaleStateReconciler;
+import net.mcreator.jujutsucraft.addon.todo.TodoBondingCommands;
+import net.mcreator.jujutsucraft.addon.todo.TodoBondingSystem;
 import net.mcreator.jujutsucraft.addon.util.DomainAddonUtils;
 import net.mcreator.jujutsucraft.addon.yuta.YutaFakePlayerCommands;
 import net.mcreator.jujutsucraft.addon.yuta.YutaCopyStore;
@@ -27,6 +31,7 @@ import net.mcreator.jujutsucraft.entity.BlueEntity;
 import net.mcreator.jujutsucraft.entity.PurpleEntity;
 import net.mcreator.jujutsucraft.entity.RedEntity;
 import net.mcreator.jujutsucraft.init.JujutsucraftModAttributes;
+import net.mcreator.jujutsucraft.init.JujutsucraftModEntities;
 import net.mcreator.jujutsucraft.init.JujutsucraftModMobEffects;
 import net.mcreator.jujutsucraft.init.JujutsucraftModParticleTypes;
 import net.mcreator.jujutsucraft.network.JujutsucraftModVariables;
@@ -34,6 +39,8 @@ import net.minecraft.advancements.Advancement;
 import net.minecraft.advancements.AdvancementProgress;
 import net.mcreator.jujutsucraft.procedures.BlockDestroyAllDirectionProcedure;
 import net.mcreator.jujutsucraft.procedures.KnockbackProcedure;
+import net.mcreator.jujutsucraft.procedures.LocateLiquidMetalProcedure;
+import net.mcreator.jujutsucraft.procedures.LocateTrueSphereProcedure;
 import net.mcreator.jujutsucraft.procedures.RangeAttackProcedure;
 import net.mcreator.jujutsucraft.procedures.SetRangedAmmoProcedure;
 import net.mcreator.jujutsucraft.procedures.AIRedProcedure;
@@ -96,6 +103,7 @@ import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.event.entity.player.AttackEntityEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -191,6 +199,48 @@ public class BlueRedPurpleNukeMod {
     private static final int BF_PENDING_SUCCESS_EXPIRE_TICKS = BF_GUARANTEE_TIMEOUT_TICKS;
     // One full lap of the Black Flash timing needle for normal characters, in ticks.
     public static final float BF_TIMING_PERIOD_TICKS = 18.0f;
+    private static final int SKILL_SUKUNA_DISMANTLE = 105;
+    private static final int SKILL_GOJO_BLUE = 206;
+    private static final int SKILL_GOJO_RED = 207;
+    private static final int SKILL_GOJO_PURPLE = 215;
+    private static final String KEY_TEXTBOX_LAST_SKILL = "jjkbrp_textbox_last_skill";
+    private static final String KEY_TEXTBOX_LAST_SKILL_NAME = "jjkbrp_textbox_last_skill_name";
+    private static final String KEY_TEXTBOX_LAST_SKILL_COLOR = "jjkbrp_textbox_last_skill_color";
+    private static final String KEY_TEXTBOX_LAST_SKILL_VALID = "jjkbrp_textbox_last_skill_valid";
+    private static final String KEY_TEXTBOX_USE_VOICE_PLAYED = "jjkbrp_textbox_use_voice_played";
+    private static final String KEY_TEXTBOX_USE_SHOWN = "jjkbrp_textbox_use_shown";
+    private static final String KEY_TEXTBOX_WAS_PRESS_Z = "jjkbrp_textbox_was_press_z";
+    private static final String KEY_TEXTBOX_LAST_CNT1 = "jjkbrp_textbox_last_cnt1";
+    private static final String KEY_TEXTBOX_SAW_CHARGE = "jjkbrp_textbox_saw_charge";
+    private static final String KEY_TEXTBOX_START_TICK = "jjkbrp_textbox_start_tick";
+    private static final String KEY_TEXTBOX_CURRENT_SUPPRESSED = "jjkbrp_textbox_current_suppressed";
+    private static final String KEY_TEXTBOX_LAST_SHOWN_SKILL = "jjkbrp_textbox_last_shown_skill";
+    private static final String KEY_TEXTBOX_LAST_SHOWN_TICK = "jjkbrp_textbox_last_shown_tick";
+    private static final String KEY_TEXTBOX_LAST_CHANT_SKILL = "jjkbrp_textbox_last_chant_skill";
+    private static final String KEY_TEXTBOX_LAST_CHANT_TIER = "jjkbrp_textbox_last_chant_tier";
+    private static final String KEY_TEXTBOX_FULL_CHARGE_SHAKE = "jjkbrp_textbox_full_charge_shake";
+    private static final String KEY_TEXTBOX_TEST_NPC = "jjkbrp_textbox_test_npc";
+    private static final String KEY_TEXTBOX_TEST_START_TICK = "jjkbrp_textbox_test_start_tick";
+    private static final String KEY_TEXTBOX_TEST_STEP = "jjkbrp_textbox_test_step";
+    private static final int TEXTBOX_SAME_SKILL_RESTART_SUPPRESS_TICKS = 40;
+    private static final int BOX_TEXT_WHITE = 0xFFFFFFFF;
+    private static final int BOX_COLOR_BLUE = 0xFF1559D6;
+    private static final int BOX_COLOR_RED = 0xFFD71920;
+    private static final int BOX_COLOR_PURPLE = 0xFF7B2CBF;
+    private static final int BOX_COLOR_CUT = 0xFF151515;
+    private static final ResourceLocation SOUND_GOJO_BLUE_CHANT_1 = new ResourceLocation("jjkblueredpurple", "gojo.blue.jp.chant1");
+    private static final ResourceLocation SOUND_GOJO_BLUE_CHANT_2 = new ResourceLocation("jjkblueredpurple", "gojo.blue.jp.chant2");
+    private static final ResourceLocation SOUND_GOJO_BLUE_CHANT_3 = new ResourceLocation("jjkblueredpurple", "gojo.blue.jp.chant3");
+    private static final ResourceLocation SOUND_GOJO_BLUE_USE = new ResourceLocation("jjkblueredpurple", "gojo.blue.jp.use");
+    private static final ResourceLocation SOUND_GOJO_RED_CHANT_1 = new ResourceLocation("jjkblueredpurple", "gojo.red.jp.chant1");
+    private static final ResourceLocation SOUND_GOJO_RED_CHANT_2 = new ResourceLocation("jjkblueredpurple", "gojo.red.jp.chant2");
+    private static final ResourceLocation SOUND_GOJO_RED_CHANT_3 = new ResourceLocation("jjkblueredpurple", "gojo.red.jp.chant3");
+    private static final ResourceLocation SOUND_GOJO_RED_USE = new ResourceLocation("jjkblueredpurple", "gojo.red.jp.use");
+    private static final ResourceLocation SOUND_GOJO_PURPLE_CHANT_1 = new ResourceLocation("jjkblueredpurple", "gojo.purple.jp.chant1");
+    private static final ResourceLocation SOUND_GOJO_PURPLE_CHANT_2 = new ResourceLocation("jjkblueredpurple", "gojo.purple.jp.chant2");
+    private static final ResourceLocation SOUND_GOJO_PURPLE_CHANT_3 = new ResourceLocation("jjkblueredpurple", "gojo.purple.jp.chant3");
+    private static final ResourceLocation SOUND_GOJO_PURPLE_CHANT_4 = new ResourceLocation("jjkblueredpurple", "gojo.purple.jp.chant4");
+    private static final ResourceLocation SOUND_GOJO_PURPLE_USE = new ResourceLocation("jjkblueredpurple", "gojo.purple.jp.use");
     // Base cnt6 charge required before the Black Flash timing session becomes available.
     private static final double BF_CHARGE_REQUIRED_BASE = 5.0;
     // Flow now makes the next timing session arrive sooner; the hard no-retrigger lock below still prevents same-cast phantom rings.
@@ -362,14 +412,32 @@ public class BlueRedPurpleNukeMod {
         IEventBus modBus = FMLJavaModLoadingContext.get().getModEventBus();
         LimbEntityRegistry.ENTITIES.register(modBus);
         ModItems.ITEMS.register(modBus);
+        net.mcreator.jujutsucraft.addon.piercingblood.PiercingBloodParticles.PARTICLES.register(modBus);
+        net.mcreator.jujutsucraft.addon.tenshadows.ability.water.PiercingWaterParticles.PARTICLES.register(modBus);
+        net.mcreator.jujutsucraft.addon.tenshadows.TenShadowsRework.register(modBus);
         modBus.addListener(BlueRedPurpleNukeMod::registerEntityAttributes);
         MinecraftForge.EVENT_BUS.register((Object)this);
         MinecraftForge.EVENT_BUS.register(ClashSubsystem.getInstance().tickHandler());
+        MinecraftForge.EVENT_BUS.register(net.mcreator.jujutsucraft.addon.combat.MartialTrainingDummy.class);
         ModNetworking.register();
+        // Client option backing Combo_Animation_Settings (pop/milestone/decay) for the reworked Combo_HUD.
+        net.mcreator.jujutsucraft.addon.ui.ComboAnimationConfig.register(modBus);
     }
 
     public static void registerEntityAttributes(EntityAttributeCreationEvent event) {
         event.put(LimbEntityRegistry.YUTA_FAKE_PLAYER.get(), Villager.createAttributes().build());
+        event.put(net.mcreator.jujutsucraft.addon.tenshadows.TenShadowsEntities.SHADOW_HOUND.get(),
+                net.mcreator.jujutsucraft.addon.tenshadows.TenShadowsConstructEntity.createAttributes().build());
+        event.put(net.mcreator.jujutsucraft.addon.tenshadows.TenShadowsEntities.SHADOW_ZONE.get(),
+                net.mcreator.jujutsucraft.addon.tenshadows.TenShadowsConstructEntity.createAttributes().build());
+        event.put(net.mcreator.jujutsucraft.addon.tenshadows.TenShadowsEntities.OROCHI.get(),
+                net.mcreator.jujutsucraft.addon.tenshadows.TenShadowsConstructEntity.createAttributes().build());
+        event.put(net.mcreator.jujutsucraft.addon.tenshadows.TenShadowsEntities.OX.get(),
+                net.mcreator.jujutsucraft.addon.tenshadows.TenShadowsConstructEntity.createAttributes().build());
+        event.put(net.mcreator.jujutsucraft.addon.tenshadows.TenShadowsEntities.RABBIT_WAVE.get(),
+                net.mcreator.jujutsucraft.addon.tenshadows.TenShadowsConstructEntity.createAttributes().build());
+        event.put(net.mcreator.jujutsucraft.addon.tenshadows.TenShadowsEntities.TONGUE.get(),
+                net.mcreator.jujutsucraft.addon.tenshadows.TenShadowsConstructEntity.createAttributes().build());
     }
 
     @SubscribeEvent
@@ -377,7 +445,14 @@ public class BlueRedPurpleNukeMod {
     public void onRegisterCommands(RegisterCommandsEvent event) {
         CommandDispatcher<CommandSourceStack> dispatcher = (CommandDispatcher<CommandSourceStack>)event.getDispatcher();
         DomainMasteryCommands.register(dispatcher);
+        MartialTrainingCommands.register(dispatcher);
         YutaFakePlayerCommands.register(dispatcher);
+        CeDebugCommands.register(dispatcher);
+        GlowDebugCommands.register(dispatcher);
+        TodoBondingCommands.register(dispatcher);
+        NpcHostilityCommands.register(dispatcher);
+        net.mcreator.jujutsucraft.addon.limb.LimbDebugCommands.register(dispatcher);
+        net.mcreator.jujutsucraft.addon.piercingblood.PiercingBloodDebugCommands.register(dispatcher);
         dispatcher.register(Commands.literal("jjkbrp_bf_reset_timing_cd").requires(src -> src.hasPermission(0)).executes(ctx -> BlueRedPurpleNukeMod.resetBlackFlashTimingCooldown(ctx.getSource())));
         dispatcher.register(Commands.literal("jjkbrp_bf_test_effects").requires(src -> src.hasPermission(0))
                 .then(Commands.literal("completion").executes(ctx -> BlueRedPurpleNukeMod.testBlackFlashCompletionEffects(ctx.getSource())))
@@ -385,11 +460,161 @@ public class BlueRedPurpleNukeMod {
                 .then(Commands.literal("released").executes(ctx -> BlueRedPurpleNukeMod.testBlackFlashHudFeedback(ctx.getSource(), true, false)))
                 .then(Commands.literal("failed").executes(ctx -> BlueRedPurpleNukeMod.testBlackFlashHudFeedback(ctx.getSource(), false, false)))
                 .then(Commands.literal("ring").executes(ctx -> BlueRedPurpleNukeMod.testBlackFlashTimingRing(ctx.getSource()))));
+        dispatcher.register(Commands.literal("jjkbrp_chant_test_npc").requires(src -> src.hasPermission(2))
+                .executes(ctx -> BlueRedPurpleNukeMod.spawnChantTestNpc(ctx.getSource())));
+    }
+
+    @SubscribeEvent
+    public void onServerStarted(ServerStartedEvent event) {
+        AddonGameRules.migrateLegacyDefaults(event.getServer());
     }
 
     @SubscribeEvent
     public void onServerStopping(ServerStoppingEvent event) {
         ClashSubsystem.getInstance().onServerStopping(event.getServer());
+    }
+
+    private static int spawnChantTestNpc(CommandSourceStack source) {
+        try {
+            ServerPlayer owner = source.getPlayerOrException();
+            ServerLevel level = owner.serverLevel();
+            Entity created = JujutsucraftModEntities.CURSE_USER_1.get().create(level);
+            if (!(created instanceof Mob npc)) {
+                if (created != null) {
+                    created.discard();
+                }
+                source.sendFailure(Component.literal("Could not create chant test NPC."));
+                return 0;
+            }
+            Vec3 look = owner.getLookAngle();
+            Vec3 flat = new Vec3(look.x, 0.0D, look.z);
+            if (flat.lengthSqr() < 1.0E-4D) {
+                flat = new Vec3(0.0D, 0.0D, 1.0D);
+            }
+            Vec3 pos = owner.position().add(flat.normalize().scale(4.0D));
+            float yaw = owner.getYRot() + 180.0F;
+            npc.moveTo(pos.x, owner.getY(), pos.z, yaw, 0.0F);
+            npc.setYBodyRot(yaw);
+            npc.setYHeadRot(yaw);
+            npc.setNoAi(true);
+            npc.setPersistenceRequired();
+            npc.setCustomName(Component.literal("Chant Test NPC"));
+            npc.setCustomNameVisible(true);
+            if (npc.getAttribute(Attributes.MAX_HEALTH) != null) {
+                npc.getAttribute(Attributes.MAX_HEALTH).setBaseValue(200.0D);
+                npc.setHealth(200.0F);
+            }
+            CompoundTag data = npc.getPersistentData();
+            data.putBoolean(KEY_TEXTBOX_TEST_NPC, true);
+            data.putLong(KEY_TEXTBOX_TEST_START_TICK, level.getGameTime());
+            data.putInt(KEY_TEXTBOX_TEST_STEP, 0);
+            level.addFreshEntity(npc);
+            source.sendSuccess(() -> Component.literal("Spawned chant test NPC. Watch its side text boxes."), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal("Could not spawn chant test NPC: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static void tickChantTestNpc(LivingEntity entity) {
+        CompoundTag data = entity.getPersistentData();
+        if (!data.getBoolean(KEY_TEXTBOX_TEST_NPC)) {
+            return;
+        }
+        long age = entity.level().getGameTime() - data.getLong(KEY_TEXTBOX_TEST_START_TICK);
+        if (BlueRedPurpleNukeMod.playChantTestStep(entity, data, age, 1, 20, "chant.jujutsucraft.blue1", true)) return;
+        if (BlueRedPurpleNukeMod.playChantTestStep(entity, data, age, 2, 50, "chant.jujutsucraft.blue2", true)) return;
+        if (BlueRedPurpleNukeMod.playChantTestStep(entity, data, age, 3, 80, "chant.jujutsucraft.blue3", true)) return;
+        if (BlueRedPurpleNukeMod.playChantTestStep(entity, data, age, 4, 112, BlueRedPurpleNukeMod.translatedTechniqueName("jujutsu.technique.blue", "Blue"), false)) return;
+        if (BlueRedPurpleNukeMod.playChantTestStep(entity, data, age, 5, 155, "chant.jujutsucraft.red1", true)) return;
+        if (BlueRedPurpleNukeMod.playChantTestStep(entity, data, age, 6, 185, "chant.jujutsucraft.red2", true)) return;
+        if (BlueRedPurpleNukeMod.playChantTestStep(entity, data, age, 7, 215, "chant.jujutsucraft.red3", true)) return;
+        if (BlueRedPurpleNukeMod.playChantTestStep(entity, data, age, 8, 247, BlueRedPurpleNukeMod.translatedTechniqueName("jujutsu.technique.red", "Red"), false)) return;
+        if (BlueRedPurpleNukeMod.playChantTestStep(entity, data, age, 9, 290, "chant.jujutsucraft.purple1", true)) return;
+        if (BlueRedPurpleNukeMod.playChantTestStep(entity, data, age, 10, 320, "chant.jujutsucraft.purple2", true)) return;
+        if (BlueRedPurpleNukeMod.playChantTestStep(entity, data, age, 11, 350, "chant.jujutsucraft.purple3", true)) return;
+        if (BlueRedPurpleNukeMod.playChantTestStep(entity, data, age, 12, 380, "chant.jujutsucraft.purple4", true)) return;
+        if (BlueRedPurpleNukeMod.playChantTestStep(entity, data, age, 13, 412, BlueRedPurpleNukeMod.translatedTechniqueName("jujutsu.technique.purple", "Hollow Purple"), false)) return;
+        if (BlueRedPurpleNukeMod.playChantTestStep(entity, data, age, 14, 455, "chant.jujutsucraft.dismantle1", true)) return;
+        if (BlueRedPurpleNukeMod.playChantTestStep(entity, data, age, 15, 485, "chant.jujutsucraft.dismantle2", true)) return;
+        if (BlueRedPurpleNukeMod.playChantTestStep(entity, data, age, 16, 515, "chant.jujutsucraft.dismantle3", true)) return;
+        if (BlueRedPurpleNukeMod.playChantTestStep(entity, data, age, 17, 547, "World Cutting Slash", false)) return;
+        if (age >= 620L) {
+            data.remove(KEY_TEXTBOX_TEST_NPC);
+            data.remove(KEY_TEXTBOX_TEST_START_TICK);
+            data.remove(KEY_TEXTBOX_TEST_STEP);
+            entity.setCustomName(Component.literal("Chant Test NPC (done)"));
+        }
+    }
+
+    private static boolean playChantTestStep(Entity entity, CompoundTag data, long age, int step, int tick, String text, boolean translationKey) {
+        if (age < tick || data.getInt(KEY_TEXTBOX_TEST_STEP) >= step) {
+            return false;
+        }
+        data.putInt(KEY_TEXTBOX_TEST_STEP, step);
+        int bgColor = BlueRedPurpleNukeMod.inferTestTextBoxColor(text);
+        if (translationKey) {
+            ModNetworking.showTechniqueChantTextBox(entity, text);
+        } else {
+            ModNetworking.showTechniqueNameTextBox(entity, text, bgColor, BOX_TEXT_WHITE);
+        }
+        BlueRedPurpleNukeMod.playChantTestVoice(entity, text, translationKey);
+        return true;
+    }
+
+    private static void playChantTestVoice(Entity entity, String text, boolean translationKey) {
+        String normalized = text == null ? "" : text.toLowerCase(Locale.ROOT);
+        if (translationKey) {
+            if (normalized.contains("blue1")) {
+                BlueRedPurpleNukeMod.playTechniqueVoice(entity, SOUND_GOJO_BLUE_CHANT_1);
+            } else if (normalized.contains("blue2")) {
+                BlueRedPurpleNukeMod.playTechniqueVoice(entity, SOUND_GOJO_BLUE_CHANT_2);
+            } else if (normalized.contains("blue3")) {
+                BlueRedPurpleNukeMod.playTechniqueVoice(entity, SOUND_GOJO_BLUE_CHANT_3);
+            } else if (normalized.contains("red1")) {
+                BlueRedPurpleNukeMod.playTechniqueVoice(entity, SOUND_GOJO_RED_CHANT_1);
+            } else if (normalized.contains("red2")) {
+                BlueRedPurpleNukeMod.playTechniqueVoice(entity, SOUND_GOJO_RED_CHANT_2);
+            } else if (normalized.contains("red3")) {
+                BlueRedPurpleNukeMod.playTechniqueVoice(entity, SOUND_GOJO_RED_CHANT_3);
+            } else if (normalized.contains("purple1")) {
+                BlueRedPurpleNukeMod.playTechniqueVoice(entity, SOUND_GOJO_PURPLE_CHANT_1);
+            } else if (normalized.contains("purple2")) {
+                BlueRedPurpleNukeMod.playTechniqueVoice(entity, SOUND_GOJO_PURPLE_CHANT_2);
+            } else if (normalized.contains("purple3")) {
+                BlueRedPurpleNukeMod.playTechniqueVoice(entity, SOUND_GOJO_PURPLE_CHANT_3);
+            } else if (normalized.contains("purple4")) {
+                BlueRedPurpleNukeMod.playTechniqueVoice(entity, SOUND_GOJO_PURPLE_CHANT_4);
+            }
+            return;
+        }
+        if (normalized.contains("blue")) {
+            BlueRedPurpleNukeMod.playTechniqueVoice(entity, SOUND_GOJO_BLUE_USE);
+        } else if (normalized.contains("red")) {
+            BlueRedPurpleNukeMod.playTechniqueVoice(entity, SOUND_GOJO_RED_USE);
+        } else if (normalized.contains("purple")) {
+            BlueRedPurpleNukeMod.playTechniqueVoice(entity, SOUND_GOJO_PURPLE_USE);
+        }
+    }
+
+    private static int inferTestTextBoxColor(String text) {
+        String normalized = text == null ? "" : text.toLowerCase(Locale.ROOT);
+        if (normalized.contains("blue")) {
+            return ModNetworking.techniqueTextBoxColor(text, false, false, 6.0D);
+        }
+        if (normalized.contains("red")) {
+            return ModNetworking.techniqueTextBoxColor(text, false, false, 7.0D);
+        }
+        if (normalized.contains("purple")) {
+            return ModNetworking.techniqueTextBoxColor(text, false, false, 15.0D);
+        }
+        return BOX_COLOR_CUT;
+    }
+
+    private static String translatedTechniqueName(String key, String fallback) {
+        String value = Component.translatable(key).getString();
+        return value.equals(key) ? fallback : value;
     }
 
     @SubscribeEvent
@@ -673,6 +898,10 @@ public class BlueRedPurpleNukeMod {
         if (!AddonGameRules.addonEnabled(entity)) {
             return;
         }
+        BlueRedPurpleNukeMod.tickChantTestNpc(entity);
+        if (BlueRedPurpleNukeMod.isTechniqueTextBoxCaster(entity)) {
+            BlueRedPurpleNukeMod.handleTechniqueTextBoxes(entity);
+        }
         if (AddonGameRules.gojoBlue(entity)) {
             BlueRedPurpleNukeMod.handleBlueFullChargeLockTick(entity);
         }
@@ -776,13 +1005,543 @@ public class BlueRedPurpleNukeMod {
         if (!teleportConsumedOrSuppressesCrusher) {
             BlueRedPurpleNukeMod.handleInfinityCrusher(player2);
         }
+        BlueRedPurpleNukeMod.handleTechniqueTextBoxes(player2);
         BlueRedPurpleNukeMod.tickBlackFlashFlowCooldown(player2);
         BlueRedPurpleNukeMod.handleBlackFlashCharge(player2);
         BlueRedPurpleNukeMod.expireBlackFlashGuaranteeIfNeeded(player2, player2.getPersistentData());
         BlueRedPurpleNukeMod.handleDomainBFBoostCleanup(player2);
     }
 
+    private static void handleTechniqueTextBoxes(ServerPlayer player) {
+        CompoundTag data = player.getPersistentData();
+        int skillTag = (int)Math.round(data.getDouble("skill"));
+        double cnt6 = data.getDouble("cnt6");
+        double cnt1 = data.getDouble("cnt1");
+        boolean pressZ = data.getBoolean("PRESS_Z");
+        if (skillTag == 0) {
+            if (BlueRedPurpleNukeMod.showTechniqueNameOnSkillEnd(player, data, cnt1, cnt6)) {
+                BlueRedPurpleNukeMod.clearTechniqueTextBoxState(data);
+                return;
+            }
+            if (data.getInt(KEY_TEXTBOX_LAST_CHANT_SKILL) != 0 && !BlueRedPurpleNukeMod.isBlackFlashTextBoxProtected(player)) {
+                ModNetworking.clearTechniqueTextBox(player);
+            } else if (!data.getBoolean(KEY_TEXTBOX_LAST_SKILL_VALID) && !BlueRedPurpleNukeMod.isTechniqueTextBoxProtected(player)) {
+                ModNetworking.clearTechniqueTextBox(player);
+            }
+            BlueRedPurpleNukeMod.clearTechniqueTextBoxState(data);
+            return;
+        }
+        JujutsucraftModVariables.PlayerVariables vars = player.getCapability(JujutsucraftModVariables.PLAYER_VARIABLES_CAPABILITY, null).orElse(new JujutsucraftModVariables.PlayerVariables());
+        BlueRedPurpleNukeMod.tickActiveTechniqueTextBox(player, data, skillTag, pressZ, cnt1, cnt6, vars);
+    }
+
+    private static void handleTechniqueTextBoxes(LivingEntity entity) {
+        CompoundTag data = entity.getPersistentData();
+        int skillTag = (int)Math.round(data.getDouble("skill"));
+        double cnt6 = data.getDouble("cnt6");
+        double cnt1 = data.getDouble("cnt1");
+        boolean pressZ = data.getBoolean("PRESS_Z");
+        if (skillTag == 0) {
+            if (BlueRedPurpleNukeMod.showTechniqueNameOnSkillEnd(entity, data, cnt1, cnt6)) {
+                BlueRedPurpleNukeMod.clearTechniqueTextBoxState(data);
+                return;
+            }
+            BlueRedPurpleNukeMod.clearTechniqueChantTextBox(entity, data);
+            BlueRedPurpleNukeMod.clearTechniqueTextBoxState(data);
+            return;
+        }
+        BlueRedPurpleNukeMod.tickActiveTechniqueTextBox(entity, data, skillTag, pressZ, cnt1, cnt6, null);
+    }
+
+    private static void tickActiveTechniqueTextBox(Entity entity, CompoundTag data, int skillTag, boolean pressZ, double cnt1, double cnt6,
+            JujutsucraftModVariables.PlayerVariables vars) {
+        int lastSkill = data.getInt(KEY_TEXTBOX_LAST_SKILL);
+        if (lastSkill != skillTag) {
+            if (BlueRedPurpleNukeMod.shouldSuppressTechniqueContinuation(entity, data, lastSkill, skillTag, cnt1, cnt6)) {
+                BlueRedPurpleNukeMod.showPendingTechniqueNameBeforeContinuation(entity, data, lastSkill, skillTag);
+                BlueRedPurpleNukeMod.beginSuppressedTechniqueTextBoxState(entity, data, skillTag, pressZ, cnt1, cnt6);
+                return;
+            }
+            BlueRedPurpleNukeMod.beginTechniqueTextBoxState(entity, data, skillTag, pressZ, cnt1, cnt6, vars);
+        } else if (data.getBoolean(KEY_TEXTBOX_CURRENT_SUPPRESSED)) {
+            data.putBoolean(KEY_TEXTBOX_WAS_PRESS_Z, pressZ);
+            data.putDouble(KEY_TEXTBOX_LAST_CNT1, cnt1);
+            return;
+        }
+        boolean hasChantSupport = BlueRedPurpleNukeMod.hasTechniqueChantSupport(skillTag);
+        boolean immediateName = BlueRedPurpleNukeMod.shouldShowTechniqueNameImmediately(data, skillTag, hasChantSupport, cnt6);
+        if (immediateName && !data.getBoolean(KEY_TEXTBOX_USE_SHOWN)) {
+            if (data.getInt(KEY_TEXTBOX_LAST_CHANT_SKILL) != 0 && !BlueRedPurpleNukeMod.isBlackFlashTextBoxProtected(entity)) {
+                BlueRedPurpleNukeMod.clearTechniqueChantTextBox(entity, data);
+            }
+            BlueRedPurpleNukeMod.showStoredTechniqueName(entity, data);
+        }
+        boolean sawCharge = data.getBoolean(KEY_TEXTBOX_SAW_CHARGE) || pressZ || cnt6 > 0.0D;
+        data.putBoolean(KEY_TEXTBOX_SAW_CHARGE, sawCharge);
+        if (cnt6 > 0.0D && !data.getBoolean(KEY_TEXTBOX_USE_SHOWN)) {
+            BlueRedPurpleNukeMod.handleTechniqueChantTextBox(entity, data, skillTag, cnt6);
+        }
+        boolean wasPressZ = data.getBoolean(KEY_TEXTBOX_WAS_PRESS_Z);
+        double lastCnt1 = data.getDouble(KEY_TEXTBOX_LAST_CNT1);
+        boolean releasedFromHold = wasPressZ && !pressZ;
+        boolean executionStartedAfterCharge = sawCharge && cnt1 >= 1.0D && lastCnt1 <= 0.0D;
+        boolean startupGraceElapsed = entity.level().getGameTime() > data.getLong(KEY_TEXTBOX_START_TICK);
+        boolean quickChantTechnique = hasChantSupport && startupGraceElapsed && cnt1 >= 1.0D && cnt6 <= 0.0D && !pressZ;
+        boolean instantTechnique = hasChantSupport && !sawCharge && quickChantTechnique;
+        if (!data.getBoolean(KEY_TEXTBOX_USE_SHOWN) && (instantTechnique || releasedFromHold || executionStartedAfterCharge)) {
+            if (data.getInt(KEY_TEXTBOX_LAST_CHANT_SKILL) != 0 && !BlueRedPurpleNukeMod.isBlackFlashTextBoxProtected(entity)) {
+                BlueRedPurpleNukeMod.clearTechniqueChantTextBox(entity, data);
+            }
+            BlueRedPurpleNukeMod.showStoredTechniqueName(entity, data);
+        }
+        data.putBoolean(KEY_TEXTBOX_WAS_PRESS_Z, pressZ);
+        data.putDouble(KEY_TEXTBOX_LAST_CNT1, cnt1);
+    }
+
+    private static boolean isTechniqueTextBoxCaster(LivingEntity entity) {
+        if (!(entity instanceof Mob) || entity instanceof BlueEntity || entity instanceof RedEntity || entity instanceof PurpleEntity) {
+            return false;
+        }
+        EntityType<?> type = entity.getType();
+        if (type == JujutsucraftModEntities.PROJECTILE_SLASH.get()
+                || type == JujutsucraftModEntities.ENTITY_SLASH.get()
+                || type == JujutsucraftModEntities.ENTITY_ATTACK_SLASH.get()
+                || type == JujutsucraftModEntities.ENTITY_BLACK_FLASH.get()) {
+            return false;
+        }
+        return !type.is(TagKey.create((ResourceKey)Registries.ENTITY_TYPE, (ResourceLocation)new ResourceLocation("forge:ranged_ammo")))
+                && entity.getPersistentData().getDouble("NameRanged_ranged") == 0.0D;
+    }
+
+    private static void clearTechniqueChantTextBox(Entity entity, CompoundTag data) {
+        boolean hasChant = data.getInt(KEY_TEXTBOX_LAST_CHANT_SKILL) != 0 || data.getInt(KEY_TEXTBOX_LAST_CHANT_TIER) != 0;
+        if (hasChant && !BlueRedPurpleNukeMod.isTechniqueTextBoxProtected(entity)) {
+            ModNetworking.clearTechniqueTextBox(entity);
+        }
+        data.putInt(KEY_TEXTBOX_LAST_CHANT_SKILL, 0);
+        data.putInt(KEY_TEXTBOX_LAST_CHANT_TIER, 0);
+    }
+
+    private static boolean isTechniqueTextBoxProtected(Entity entity) {
+        if (entity == null) {
+            return false;
+        }
+        long now = entity.level().getGameTime();
+        long until = entity.getPersistentData().getLong("jjkbrp_textbox_protected_until");
+        long blackFlashUntil = entity.getPersistentData().getLong("jjkbrp_bf_textbox_protected_until");
+        return (until > 0L && now <= until) || (blackFlashUntil > 0L && now <= blackFlashUntil);
+    }
+
+    private static boolean isBlackFlashTextBoxProtected(Entity entity) {
+        if (entity == null) {
+            return false;
+        }
+        long until = entity.getPersistentData().getLong("jjkbrp_bf_textbox_protected_until");
+        return until > 0L && entity.level().getGameTime() <= until;
+    }
+
+    private static boolean shouldShowTechniqueNameImmediately(CompoundTag data, int skillTag, boolean hasChantSupport, double cnt6) {
+        if (!hasChantSupport) {
+            return true;
+        }
+        return skillTag == SKILL_SUKUNA_DISMANTLE && BlueRedPurpleNukeMod.isDismantleContinuousSlash(data, cnt6);
+    }
+
+    private static boolean isDismantleContinuousSlash(CompoundTag data, double cnt6) {
+        return data.getDouble("cnt7") == 1.0D || cnt6 < 0.0D;
+    }
+
+    private static boolean showTechniqueNameOnSkillEnd(Entity entity, CompoundTag data, double cnt1, double cnt6) {
+        if (entity == null || data.getBoolean(KEY_TEXTBOX_USE_SHOWN) || !data.getBoolean(KEY_TEXTBOX_LAST_SKILL_VALID)) {
+            return false;
+        }
+        int lastSkill = data.getInt(KEY_TEXTBOX_LAST_SKILL);
+        if (!BlueRedPurpleNukeMod.shouldShowTechniqueNameOnSkillEnd(data, lastSkill, cnt1, cnt6)) {
+            return false;
+        }
+        if (data.getInt(KEY_TEXTBOX_LAST_CHANT_SKILL) != 0 && !BlueRedPurpleNukeMod.isBlackFlashTextBoxProtected(entity)) {
+            BlueRedPurpleNukeMod.clearTechniqueChantTextBox(entity, data);
+        }
+        BlueRedPurpleNukeMod.showStoredTechniqueName(entity, data);
+        return data.getBoolean(KEY_TEXTBOX_USE_SHOWN);
+    }
+
+    private static boolean shouldShowTechniqueNameOnSkillEnd(CompoundTag data, int lastSkill, double cnt1, double cnt6) {
+        if (lastSkill <= 0) {
+            return false;
+        }
+        if (lastSkill == SKILL_GOJO_RED) {
+            return cnt1 >= 20.0D || cnt6 > 0.0D || data.getBoolean(KEY_TEXTBOX_SAW_CHARGE);
+        }
+        if (lastSkill == SKILL_GOJO_BLUE) {
+            return cnt1 >= 5.0D || cnt6 > 0.0D || data.getBoolean(KEY_TEXTBOX_SAW_CHARGE);
+        }
+        if (lastSkill == SKILL_GOJO_PURPLE) {
+            return cnt1 >= 20.0D || cnt6 > 0.0D || data.getBoolean(KEY_TEXTBOX_SAW_CHARGE);
+        }
+        if (lastSkill == SKILL_SUKUNA_DISMANTLE) {
+            return cnt1 >= 5.0D || cnt6 != 0.0D || data.getDouble("cnt7") != 0.0D || data.getBoolean(KEY_TEXTBOX_SAW_CHARGE);
+        }
+        return BlueRedPurpleNukeMod.hasTechniqueChantSupport(lastSkill) && (cnt1 >= 1.0D || cnt6 != 0.0D || data.getBoolean(KEY_TEXTBOX_SAW_CHARGE));
+    }
+
+    private static boolean shouldSuppressTechniqueContinuation(Entity entity, CompoundTag data, int previousSkill, int skillTag, double cnt1, double cnt6) {
+        if (entity == null || skillTag <= 0) {
+            return false;
+        }
+        // A cast starts at 0 -> non-zero. Any non-zero -> different non-zero change is an internal phase chain.
+        if (previousSkill > 0 && previousSkill != skillTag) {
+            return true;
+        }
+        int shownSkill = data.getInt(KEY_TEXTBOX_LAST_SHOWN_SKILL);
+        long shownTick = data.getLong(KEY_TEXTBOX_LAST_SHOWN_TICK);
+        if (shownSkill <= 0 || shownTick <= 0L) {
+            return false;
+        }
+        long age = entity.level().getGameTime() - shownTick;
+        if (age < 0L || age > TEXTBOX_SAME_SKILL_RESTART_SUPPRESS_TICKS) {
+            return false;
+        }
+        return shownSkill == skillTag && (cnt1 > 1.0D || cnt6 != 0.0D);
+    }
+
+    private static void showPendingTechniqueNameBeforeContinuation(Entity entity, CompoundTag data, int previousSkill, int skillTag) {
+        if (previousSkill <= 0 || previousSkill == skillTag || data.getBoolean(KEY_TEXTBOX_USE_SHOWN)) {
+            return;
+        }
+        if (data.getInt(KEY_TEXTBOX_LAST_CHANT_SKILL) != 0 && !BlueRedPurpleNukeMod.isBlackFlashTextBoxProtected(entity)) {
+            BlueRedPurpleNukeMod.clearTechniqueChantTextBox(entity, data);
+        }
+        BlueRedPurpleNukeMod.showStoredTechniqueName(entity, data);
+    }
+
+    private static void beginSuppressedTechniqueTextBoxState(Entity entity, CompoundTag data, int skillTag, boolean pressZ, double cnt1, double cnt6) {
+        data.putInt(KEY_TEXTBOX_LAST_SKILL, skillTag);
+        data.putInt(KEY_TEXTBOX_LAST_CHANT_SKILL, 0);
+        data.putInt(KEY_TEXTBOX_LAST_CHANT_TIER, 0);
+        data.putBoolean(KEY_TEXTBOX_FULL_CHARGE_SHAKE, false);
+        data.putBoolean(KEY_TEXTBOX_USE_VOICE_PLAYED, true);
+        data.putBoolean(KEY_TEXTBOX_USE_SHOWN, true);
+        data.putBoolean(KEY_TEXTBOX_WAS_PRESS_Z, pressZ);
+        data.putDouble(KEY_TEXTBOX_LAST_CNT1, cnt1);
+        data.putBoolean(KEY_TEXTBOX_SAW_CHARGE, pressZ || cnt6 > 0.0D);
+        data.putLong(KEY_TEXTBOX_START_TICK, entity.level().getGameTime());
+        data.putBoolean(KEY_TEXTBOX_CURRENT_SUPPRESSED, true);
+        data.putBoolean(KEY_TEXTBOX_LAST_SKILL_VALID, false);
+        data.remove(KEY_TEXTBOX_LAST_SKILL_NAME);
+        data.remove(KEY_TEXTBOX_LAST_SKILL_COLOR);
+    }
+
+    private static void beginTechniqueTextBoxState(Entity entity, CompoundTag data, int skillTag, boolean pressZ, double cnt1, double cnt6, JujutsucraftModVariables.PlayerVariables vars) {
+        data.putInt(KEY_TEXTBOX_LAST_SKILL, skillTag);
+        data.putInt(KEY_TEXTBOX_LAST_CHANT_SKILL, 0);
+        data.putInt(KEY_TEXTBOX_LAST_CHANT_TIER, 0);
+        data.putBoolean(KEY_TEXTBOX_FULL_CHARGE_SHAKE, false);
+        data.putBoolean(KEY_TEXTBOX_USE_VOICE_PLAYED, false);
+        data.putBoolean(KEY_TEXTBOX_USE_SHOWN, false);
+        data.putBoolean(KEY_TEXTBOX_WAS_PRESS_Z, pressZ);
+        data.putDouble(KEY_TEXTBOX_LAST_CNT1, cnt1);
+        data.putBoolean(KEY_TEXTBOX_SAW_CHARGE, pressZ || cnt6 > 0.0D);
+        data.putLong(KEY_TEXTBOX_START_TICK, entity.level().getGameTime());
+        data.putBoolean(KEY_TEXTBOX_CURRENT_SUPPRESSED, false);
+        TechniqueTextBoxInfo info = BlueRedPurpleNukeMod.resolveTechniqueTextBoxInfo(entity, skillTag, vars);
+        data.putBoolean(KEY_TEXTBOX_LAST_SKILL_VALID, info != null && info.displayName() != null && !info.displayName().isBlank());
+        data.putString(KEY_TEXTBOX_LAST_SKILL_NAME, info == null ? "" : info.displayName());
+        data.putInt(KEY_TEXTBOX_LAST_SKILL_COLOR, info == null ? 0xFFFFFFFF : info.color());
+    }
+
+    private static TechniqueTextBoxInfo resolveTechniqueTextBoxInfo(Entity entity, int skillTag, JujutsucraftModVariables.PlayerVariables vars) {
+        if (skillTag <= 0) {
+            return null;
+        }
+        String yutaCopyText = YutaCopyStore.activeCopiedRuntimeTextBox(entity, skillTag);
+        if (yutaCopyText != null && !yutaCopyText.isBlank()) {
+            return new TechniqueTextBoxInfo(yutaCopyText, YutaCopyStore.RIKA_TEXTBOX_BG);
+        }
+        if (vars != null) {
+            if (vars.PhysicalAttack) {
+                return null;
+            }
+            if (vars.PlayerSelectCurseTechniqueName != null && BlueRedPurpleNukeMod.isUsableTechniqueText(vars.PlayerSelectCurseTechniqueName)) {
+                return new TechniqueTextBoxInfo(vars.PlayerSelectCurseTechniqueName,
+                        ModNetworking.techniqueTextBoxColor(vars.PlayerSelectCurseTechniqueName, vars.PassiveTechnique, false, vars.PlayerSelectCurseTechnique));
+            }
+        } else if (BlueRedPurpleNukeMod.isPhysicalTechniqueTextBoxSkill(entity, skillTag)) {
+            return null;
+        }
+        int charId = Math.floorDiv(skillTag, 100);
+        int selectId = Math.floorMod(skillTag, 100);
+        for (TechniqueRegistry.Technique technique : TechniqueRegistry.getForCharacter(charId)) {
+            if ((int)Math.round(technique.selectId()) == selectId) {
+                if (BlueRedPurpleNukeMod.isPhysicalTechniqueKey(technique.nameKey())) {
+                    return null;
+                }
+                return new TechniqueTextBoxInfo(technique.getDisplayName(), technique.color());
+            }
+        }
+        if (charId == 42 && selectId >= 0 && selectId <= 6) {
+            String key = "jujutsu.technique.attack" + (selectId + 1);
+            return new TechniqueTextBoxInfo(Component.translatable(key).getString(), 0xFF6B7280);
+        }
+        return new TechniqueTextBoxInfo("Skill " + skillTag, 0xFFFFFFFF);
+    }
+
+    private static boolean isPhysicalTechniqueTextBoxSkill(Entity entity, int skillTag) {
+        if (skillTag <= 0) {
+            return false;
+        }
+        int charId = Math.floorDiv(skillTag, 100);
+        int selectId = Math.floorMod(skillTag, 100);
+        if ((selectId >= 0 && selectId <= 2) || selectId == 21) {
+            return true;
+        }
+        return switch (charId) {
+            case 1 -> selectId == 11 || selectId == 12 || selectId == 13;
+            case 5 -> selectId == 3 || selectId == 19;
+            case 6 -> selectId == 4;
+            case 7 -> selectId == 3 || selectId == 4 || selectId == 5 || selectId == 10 || selectId == 19;
+            case 9 -> selectId == 4;
+            case 11 -> selectId == 5 || selectId == 6 || selectId == 7;
+            case 13 -> selectId == 6 || selectId == 7;
+            case 15 -> selectId == 3 || selectId == 4 || selectId == 16;
+            case 16 -> selectId == 4 || selectId == 5 || selectId == 6 || selectId == 7 || selectId == 8 || selectId == 15;
+            case 17 -> selectId == 6;
+            case 18 -> selectId == 10 || BlueRedPurpleNukeMod.isCursedSpiritManipulationDimension(entity);
+            case 20 -> selectId == 3 || selectId == 4 || selectId == 6 || selectId == 7 || selectId == 15;
+            case 21 -> selectId == 5 || selectId == 6 || selectId == 18 || selectId == 19;
+            case 23 -> selectId == 4 || selectId == 5;
+            case 27 -> selectId == 5 || selectId == 6 || selectId == 7 || selectId == 8 || selectId == 10 || selectId == 11 || selectId == 19;
+            case 29 -> selectId == 4;
+            case 30 -> selectId == 6;
+            case 31 -> selectId == 5 || selectId == 7;
+            case 37 -> selectId == 10;
+            case 39 -> selectId == 5 || selectId == 6 || selectId == 7 || BlueRedPurpleNukeMod.isYorozuCancelPhysical(entity, selectId);
+            case 42 -> selectId >= 0 && selectId <= 6;
+            case 43 -> selectId == 3 || selectId == 4;
+            case 47 -> selectId == 4 || selectId == 5;
+            default -> false;
+        };
+    }
+
+    private static boolean isYorozuCancelPhysical(Entity entity, int selectId) {
+        if (entity == null) {
+            return false;
+        }
+        if (selectId == 12) {
+            return LocateLiquidMetalProcedure.execute(entity.level(), entity);
+        }
+        if (selectId == 14 && entity instanceof LivingEntity livingEntity) {
+            return livingEntity.hasEffect((MobEffect)JujutsucraftModMobEffects.INSECT_ARMOR_TECHNIQUE.get());
+        }
+        if (selectId == 15) {
+            return LocateTrueSphereProcedure.execute(entity.level(), entity);
+        }
+        return false;
+    }
+
+    private static boolean isCursedSpiritManipulationDimension(Entity entity) {
+        return entity != null
+                && entity.level().dimension().equals(ResourceKey.create(Registries.DIMENSION, new ResourceLocation("jujutsucraft:cursed_spirit_manipulation_dimension")));
+    }
+
+    private static boolean isPhysicalTechniqueKey(String key) {
+        if (key == null) {
+            return false;
+        }
+        return key.matches("jujutsu\\.technique\\.attack\\d+")
+                || key.equals("jujutsu.technique.kick")
+                || key.equals("jujutsu.technique.flying_kick")
+                || key.equals("jujutsu.technique.todo_lariat")
+                || key.equals("jujutsu.technique.todo_ultra")
+                || key.equals("jujutsu.technique.air_cannon")
+                || key.equals("jujutsu.technique.mahoraga8")
+                || key.equals("jujutsu.technique.mahoraga15")
+                || key.equals("jujutsu.technique.kusakabe1")
+                || key.equals("jujutsu.technique.kusakabe3")
+                || key.equals("jujutsu.technique.crystal1")
+                || key.equals("item.jujutsucraft.gavel");
+    }
+
+    private static boolean isUsableTechniqueText(String displayName) {
+        if (displayName == null) {
+            return false;
+        }
+        String trimmed = displayName.trim();
+        return !trimmed.isBlank()
+                && !"-----".equals(trimmed)
+                && !Component.translatable("jujutsu.technique.cancel").getString().equals(trimmed)
+                && !Component.translatable("jujutsu.technique.cancel_domain").getString().equals(trimmed);
+    }
+
+    private record TechniqueTextBoxInfo(String displayName, int color) {
+    }
+
+    private static void showStoredTechniqueName(Entity entity, CompoundTag data) {
+        if (!data.getBoolean(KEY_TEXTBOX_LAST_SKILL_VALID)) {
+            return;
+        }
+        String displayName = data.getString(KEY_TEXTBOX_LAST_SKILL_NAME);
+        if (!displayName.isBlank()) {
+            boolean shake = data.getBoolean(KEY_TEXTBOX_FULL_CHARGE_SHAKE)
+                    && BlueRedPurpleNukeMod.isFullChargeShakeSkill(data.getInt(KEY_TEXTBOX_LAST_SKILL));
+            ModNetworking.showTechniqueNameTextBox(entity, displayName, data.getInt(KEY_TEXTBOX_LAST_SKILL_COLOR), BOX_TEXT_WHITE, shake);
+            ModNetworking.protectTechniqueTextBox(entity, ModNetworking.TECHNIQUE_NAME_TEXTBOX_TICKS);
+            data.putBoolean(KEY_TEXTBOX_USE_SHOWN, true);
+            data.putInt(KEY_TEXTBOX_LAST_SHOWN_SKILL, data.getInt(KEY_TEXTBOX_LAST_SKILL));
+            data.putLong(KEY_TEXTBOX_LAST_SHOWN_TICK, entity.level().getGameTime());
+            if (!data.getBoolean(KEY_TEXTBOX_USE_VOICE_PLAYED)) {
+                data.putBoolean(KEY_TEXTBOX_USE_VOICE_PLAYED, true);
+                BlueRedPurpleNukeMod.playTechniqueUseVoice(entity, data.getInt(KEY_TEXTBOX_LAST_SKILL));
+            }
+        }
+    }
+
+    private static void clearTechniqueTextBoxState(CompoundTag data) {
+        data.putInt(KEY_TEXTBOX_LAST_SKILL, 0);
+        data.putInt(KEY_TEXTBOX_LAST_CHANT_SKILL, 0);
+        data.putInt(KEY_TEXTBOX_LAST_CHANT_TIER, 0);
+        data.putBoolean(KEY_TEXTBOX_LAST_SKILL_VALID, false);
+        data.putBoolean(KEY_TEXTBOX_USE_VOICE_PLAYED, false);
+        data.putBoolean(KEY_TEXTBOX_USE_SHOWN, false);
+        data.putBoolean(KEY_TEXTBOX_WAS_PRESS_Z, false);
+        data.putDouble(KEY_TEXTBOX_LAST_CNT1, 0.0D);
+        data.putBoolean(KEY_TEXTBOX_SAW_CHARGE, false);
+        data.putBoolean(KEY_TEXTBOX_CURRENT_SUPPRESSED, false);
+        data.putBoolean(KEY_TEXTBOX_FULL_CHARGE_SHAKE, false);
+        data.remove(KEY_TEXTBOX_START_TICK);
+        data.remove(KEY_TEXTBOX_LAST_SKILL_NAME);
+        data.remove(KEY_TEXTBOX_LAST_SKILL_COLOR);
+    }
+
+    private static void handleTechniqueChantTextBox(Entity entity, CompoundTag data, int skillTag, double cnt6) {
+        int tier = BlueRedPurpleNukeMod.normalizeTechniqueChantTier(skillTag, cnt6);
+        String key = BlueRedPurpleNukeMod.getTechniqueChantKey(skillTag, tier);
+        if (key == null) {
+            if (data.getInt(KEY_TEXTBOX_LAST_CHANT_SKILL) != 0) {
+                BlueRedPurpleNukeMod.clearTechniqueChantTextBox(entity, data);
+            }
+            return;
+        }
+        if (data.getInt(KEY_TEXTBOX_LAST_CHANT_SKILL) == skillTag && data.getInt(KEY_TEXTBOX_LAST_CHANT_TIER) == tier) {
+            return;
+        }
+        data.putInt(KEY_TEXTBOX_LAST_CHANT_SKILL, skillTag);
+        data.putInt(KEY_TEXTBOX_LAST_CHANT_TIER, tier);
+        if (tier >= BlueRedPurpleNukeMod.getTechniqueChantMaxTier(skillTag)
+                && BlueRedPurpleNukeMod.isFullChargeShakeSkill(skillTag)) {
+            data.putBoolean(KEY_TEXTBOX_FULL_CHARGE_SHAKE, true);
+        }
+        if (tier >= BlueRedPurpleNukeMod.getTechniqueChantMaxTier(skillTag)) {
+            ModNetworking.protectTechniqueTextBox(entity, ModNetworking.TECHNIQUE_CHANT_TEXTBOX_TICKS);
+        }
+        ModNetworking.showTechniqueChantTextBox(entity, key);
+        BlueRedPurpleNukeMod.playTechniqueChantVoice(entity, skillTag, tier);
+    }
+
+    private static int normalizeTechniqueChantTier(int skillTag, double cnt6) {
+        if (skillTag == SKILL_GOJO_PURPLE && cnt6 >= 4.0D) {
+            return 4;
+        }
+        return (int)Math.round(cnt6);
+    }
+
+    private static int getTechniqueChantMaxTier(int skillTag) {
+        return switch (skillTag) {
+            case SKILL_GOJO_PURPLE -> 4;
+            case SKILL_SUKUNA_DISMANTLE, SKILL_GOJO_BLUE, SKILL_GOJO_RED -> 3;
+            default -> 1;
+        };
+    }
+
+    private static boolean isFullChargeShakeSkill(int skillTag) {
+        return skillTag == SKILL_SUKUNA_DISMANTLE
+                || skillTag == SKILL_GOJO_BLUE
+                || skillTag == SKILL_GOJO_RED
+                || skillTag == SKILL_GOJO_PURPLE;
+    }
+
+    private static boolean hasTechniqueChantSupport(int skillTag) {
+        return BlueRedPurpleNukeMod.getTechniqueChantKey(skillTag, 1) != null;
+    }
+
+    private static String getTechniqueChantKey(int skillTag, int tier) {
+        return switch (skillTag) {
+            case SKILL_SUKUNA_DISMANTLE -> tier >= 1 && tier <= 3 ? "chant.jujutsucraft.dismantle" + tier : null;
+            case SKILL_GOJO_BLUE -> tier >= 1 && tier <= 3 ? "chant.jujutsucraft.blue" + tier : null;
+            case SKILL_GOJO_RED -> tier >= 1 && tier <= 3 ? "chant.jujutsucraft.red" + tier : null;
+            case SKILL_GOJO_PURPLE -> tier >= 1 && tier <= 4 ? "chant.jujutsucraft.purple" + tier : null;
+            default -> null;
+        };
+    }
+
+    private static boolean isDomainTechniqueName(String displayName) {
+        String normalized = displayName == null ? "" : displayName.toLowerCase(Locale.ROOT);
+        return normalized.contains("domain")
+                || normalized.contains("void")
+                || normalized.contains("shrine")
+                || normalized.contains("womb profusion")
+                || normalized.contains("death gamble")
+                || normalized.contains("deadly sentencing")
+                || normalized.contains("shadow garden");
+    }
+
+    private static void playTechniqueChantVoice(Entity entity, int skillTag, int tier) {
+        ResourceLocation sound = switch (skillTag) {
+            case SKILL_GOJO_BLUE -> switch (tier) {
+                case 1 -> SOUND_GOJO_BLUE_CHANT_1;
+                case 2 -> SOUND_GOJO_BLUE_CHANT_2;
+                case 3 -> SOUND_GOJO_BLUE_CHANT_3;
+                default -> null;
+            };
+            case SKILL_GOJO_RED -> switch (tier) {
+                case 1 -> SOUND_GOJO_RED_CHANT_1;
+                case 2 -> SOUND_GOJO_RED_CHANT_2;
+                case 3 -> SOUND_GOJO_RED_CHANT_3;
+                default -> null;
+            };
+            case SKILL_GOJO_PURPLE -> switch (tier) {
+                case 1 -> SOUND_GOJO_PURPLE_CHANT_1;
+                case 2 -> SOUND_GOJO_PURPLE_CHANT_2;
+                case 3 -> SOUND_GOJO_PURPLE_CHANT_3;
+                case 4 -> SOUND_GOJO_PURPLE_CHANT_4;
+                default -> null;
+            };
+            default -> null;
+        };
+        BlueRedPurpleNukeMod.playTechniqueVoice(entity, sound);
+    }
+
+    private static void playTechniqueUseVoice(Entity entity, int skillTag) {
+        ResourceLocation sound = switch (skillTag) {
+            case SKILL_GOJO_BLUE -> SOUND_GOJO_BLUE_USE;
+            case SKILL_GOJO_RED -> SOUND_GOJO_RED_USE;
+            case SKILL_GOJO_PURPLE -> SOUND_GOJO_PURPLE_USE;
+            default -> null;
+        };
+        BlueRedPurpleNukeMod.playTechniqueVoice(entity, sound);
+    }
+
+    private static void playTechniqueVoice(Entity entity, ResourceLocation soundId) {
+        if (entity == null || soundId == null || entity.level().isClientSide() || !AddonGameRules.techniqueVoicelines(entity)) {
+            return;
+        }
+        entity.level().playSound(null, entity.getX(), entity.getY() + entity.getBbHeight() * 0.5D, entity.getZ(),
+                SoundEvent.createVariableRangeEvent(soundId), SoundSource.PLAYERS, 1.6F, 1.0F);
+    }
+
     // ===== BLACK FLASH SUPPORT =====
+    public static boolean canUseBlackFlash(ServerPlayer player) {
+        if (player == null || !AddonGameRules.blackFlash(player)) {
+            return false;
+        }
+        if (AddonGameRules.blackFlashBlocksHeavenlyRestriction(player) && LimbLossHandler.isHeavenlyRestriction(player)) {
+            return false;
+        }
+        JujutsucraftModVariables.PlayerVariables vars = player.getCapability(JujutsucraftModVariables.PLAYER_VARIABLES_CAPABILITY, null).orElse(new JujutsucraftModVariables.PlayerVariables());
+        return !AddonGameRules.blackFlashRequiresCursedEnergy(player)
+                || (vars.PlayerCursePower + vars.PlayerCursePowerChange > 0.0D && vars.PlayerCursePowerFormer > 150.0D);
+    }
+
     private static void handleDomainBFBoostCleanup(ServerPlayer player) {
         CompoundTag nbt = player.getPersistentData();
         if (!nbt.contains("jjkbrp_bf_cnt6_boost") && !nbt.contains("jjkbrp_domain_bf_bonus")) {
@@ -807,6 +1566,17 @@ public class BlueRedPurpleNukeMod {
             }
             return;
         }
+        if (!BlueRedPurpleNukeMod.canUseBlackFlash(player)) {
+            boolean dirty = data.getDouble("addon_bf_chance") != 0.0D || data.getBoolean("addon_bf_charging")
+                    || data.getBoolean("addon_bf_guaranteed") || data.getBoolean("addon_bf_waiting_hit")
+                    || data.getInt("addon_bf_flow") != 0 || data.getInt("addon_bf_flow_cd") != 0;
+            data.putDouble("addon_bf_chance", 0.0D);
+            data.putDouble("addon_bf_combat_bonus", 0.0D);
+            if (dirty) {
+                BlueRedPurpleNukeMod.clearBlackFlashRuntimeState(player);
+            }
+            return;
+        }
         boolean hasMastery = data.getBoolean("addon_bf_mastery");
         if (!hasMastery && CooldownTrackerEvents.hasAdvancement(player, "jjkblueredpurple:black_flash_mastery")) {
             data.putBoolean("addon_bf_mastery", true);
@@ -816,7 +1586,7 @@ public class BlueRedPurpleNukeMod {
             return;
         }
         JujutsucraftModVariables.PlayerVariables vars = player.getCapability(JujutsucraftModVariables.PLAYER_VARIABLES_CAPABILITY, null).orElse(new JujutsucraftModVariables.PlayerVariables());
-        int selectId = (int)Math.round(vars.PlayerSelectCurseTechnique);
+        boolean originalAttack = BlueRedPurpleNukeMod.isOriginalBlackFlashAttack(vars);
         double cnt6 = data.getDouble("cnt6");
         double skillTag = data.getDouble("skill");
         boolean resetReached = BlueRedPurpleNukeMod.shouldClearBlackFlashNoRetriggerLock(data, cnt6, skillTag);
@@ -845,12 +1615,20 @@ public class BlueRedPurpleNukeMod {
         BlueRedPurpleNukeMod.expireBlackFlashGuaranteeIfNeeded(player, data);
         state = BlueRedPurpleNukeMod.getBlackFlashState(data);
         boolean pressZ = data.getBoolean("PRESS_Z");
-        boolean lastPressZ = data.contains("addon_bf_last_press_z") ? data.getBoolean("addon_bf_last_press_z") : pressZ;
+        boolean lastPressZ = data.contains("addon_bf_last_press_z") ? data.getBoolean("addon_bf_last_press_z") : false;
         data.putBoolean("addon_bf_last_press_z", pressZ);
+        if (lastPressZ && !pressZ) {
+            data.putBoolean("addon_bf_skill_use_charge_session", false);
+        } else if (!lastPressZ && pressZ) {
+            data.putBoolean("addon_bf_skill_use_charge_session", originalAttack);
+        }
         boolean ringActive = BF_STATE_RING_ACTIVE.equals(state) && data.getBoolean("addon_bf_charging");
-        if (selectId > 2) {
+        if (!originalAttack) {
+            data.putBoolean("addon_bf_skill_use_charge_session", false);
             if (ringActive) {
-                BlueRedPurpleNukeMod.resolveBlackFlashTimingRelease(player, false);
+                BlueRedPurpleNukeMod.clearBlackFlashTiming(data);
+                BlueRedPurpleNukeMod.setBlackFlashState(data, BF_STATE_IDLE);
+                ModNetworking.sendBlackFlashSync(player);
             }
             return;
         }
@@ -865,9 +1643,13 @@ public class BlueRedPurpleNukeMod {
             return;
         }
         double requiredCharge = BlueRedPurpleNukeMod.getBlackFlashRequiredCharge(data);
-        if (cnt6 >= requiredCharge && skillTag != 0.0 && data.getInt("addon_bf_flow_cd") <= 0) {
+        if (originalAttack && pressZ && data.getBoolean("addon_bf_skill_use_charge_session") && cnt6 >= requiredCharge && skillTag != 0.0 && data.getInt("addon_bf_flow_cd") <= 0) {
             BlueRedPurpleNukeMod.startBlackFlashTiming(player, data);
         }
+    }
+
+    private static boolean isOriginalBlackFlashAttack(JujutsucraftModVariables.PlayerVariables vars) {
+        return vars != null && (int)Math.round(vars.PlayerSelectCurseTechnique) == 0 && vars.PhysicalAttack;
     }
 
     private static boolean shouldClearBlackFlashNoRetriggerLock(CompoundTag data, double cnt6, double skillTag) {
@@ -910,6 +1692,7 @@ public class BlueRedPurpleNukeMod {
         data.remove("addon_bf_resolved_cooldown_tick");
         data.remove("addon_bf_resolved_cnt6");
         data.remove("addon_bf_no_retrigger_tick");
+        data.putBoolean("addon_bf_skill_use_charge_session", false);
         data.putBoolean("addon_bf_seen_charge_reset", false);
         BlueRedPurpleNukeMod.setBlackFlashState(data, BF_STATE_IDLE);
     }
@@ -934,7 +1717,7 @@ public class BlueRedPurpleNukeMod {
     }
 
     private static void startBlackFlashTiming(ServerPlayer player, CompoundTag data) {
-        if (!AddonGameRules.blackFlashTiming(player)) {
+        if (!AddonGameRules.blackFlashTiming(player) || !BlueRedPurpleNukeMod.canUseBlackFlash(player)) {
             return;
         }
         String state = BlueRedPurpleNukeMod.getBlackFlashState(data);
@@ -962,6 +1745,7 @@ public class BlueRedPurpleNukeMod {
         if (!data.getBoolean("addon_bf_charge_announced")) {
             data.putBoolean("addon_bf_charge_announced", true);
         }
+        TodoBondingSystem.onBlackFlashTimingStarted(player);
         ModNetworking.sendBlackFlashSync(player);
     }
 
@@ -982,7 +1766,8 @@ public class BlueRedPurpleNukeMod {
     }
 
     public static void resolveBlackFlashTimingRelease(ServerPlayer player, boolean releasedFromCharge, float clientNeedle, float clientElapsedTicks, long clientNonce, boolean clientTimingSuccess) {
-        if (!AddonGameRules.blackFlashTiming(player)) {
+        if (!AddonGameRules.blackFlashTiming(player) || !BlueRedPurpleNukeMod.canUseBlackFlash(player)) {
+            BlueRedPurpleNukeMod.clearBlackFlashRuntimeState(player);
             return;
         }
         CompoundTag data = player.getPersistentData();
@@ -1051,6 +1836,7 @@ public class BlueRedPurpleNukeMod {
             data.putLong("addon_bf_guarantee_nonce", serverNonce);
             data.putBoolean("addon_bf_timed_feedback_sent", true);
             BlueRedPurpleNukeMod.setBlackFlashState(data, BF_STATE_WAITING_HIT);
+            TodoBondingSystem.tryAssistBlackFlashRelease(player);
             if (BlueRedPurpleNukeMod.tryConfirmRecentBlackFlashHit(player, data, timingStartTick, nowTick, serverNonce, "release_recent_server_hit")) {
                 return;
             }
@@ -1174,7 +1960,7 @@ public class BlueRedPurpleNukeMod {
         if (player == null) {
             return false;
         }
-        if (!AddonGameRules.blackFlashTiming(player)) {
+        if (!AddonGameRules.blackFlashTiming(player) || !BlueRedPurpleNukeMod.canUseBlackFlash(player)) {
             return false;
         }
         if (BlueRedPurpleNukeMod.isBlackFlashFlowCooldownActive(player)) {
@@ -1206,20 +1992,74 @@ public class BlueRedPurpleNukeMod {
     }
 
     public static void tryConfirmBlackFlashGuaranteeHit(ServerPlayer player, String source) {
-        if (player == null || !BlueRedPurpleNukeMod.isBlackFlashGuaranteeActive(player)) {
+        if (player == null || !BlueRedPurpleNukeMod.canUseBlackFlash(player) || !BlueRedPurpleNukeMod.isBlackFlashGuaranteeActive(player)) {
             return;
         }
         BlueRedPurpleNukeMod.confirmBlackFlashGuaranteeHit(player, source);
+    }
+
+    public static void applyBlackFlashGlow(LivingEntity attacker, LivingEntity target) {
+        if (attacker == null && target == null) {
+            return;
+        }
+        BlueRedPurpleNukeMod.applyBlackFlashGlowToEntity(attacker);
+        BlueRedPurpleNukeMod.applyBlackFlashGlowToEntity(target);
+        if (attacker != null) {
+            BlueRedPurpleNukeMod.spawnBlackFlashGlowParticles(attacker);
+        }
+        if (target != null && target != attacker) {
+            BlueRedPurpleNukeMod.spawnBlackFlashGlowParticles(target);
+        }
+    }
+
+    public static LivingEntity findBlackFlashImpactVictim(LevelAccessor world, Vec3 center, LivingEntity attacker, double radius) {
+        if (!(world instanceof ServerLevel serverLevel) || center == null) {
+            return null;
+        }
+        double searchRadius = Math.max(1.0, radius);
+        List<LivingEntity> candidates = serverLevel.getEntitiesOfClass(LivingEntity.class, new AABB(center, center).inflate(searchRadius),
+                e -> e.isAlive() && e != attacker && !(e instanceof BlueEntity) && !(e instanceof RedEntity) && !(e instanceof PurpleEntity));
+        LivingEntity best = null;
+        double bestDist = Double.MAX_VALUE;
+        for (LivingEntity candidate : candidates) {
+            double dist = candidate.distanceToSqr(center);
+            if (dist < bestDist) {
+                bestDist = dist;
+                best = candidate;
+            }
+        }
+        return best;
+    }
+
+    private static void applyBlackFlashGlowToEntity(LivingEntity entity) {
+        if (entity == null || entity.level().isClientSide()) {
+            return;
+        }
+        AddonGlowManager.applyBlackFlashHitGlow(entity);
+    }
+
+    private static void spawnBlackFlashGlowParticles(LivingEntity entity) {
+        if (entity == null || !(entity.level() instanceof ServerLevel serverLevel)) {
+            return;
+        }
+        Vec3 center = entity.position().add(0.0, entity.getBbHeight() * 0.55, 0.0);
+        double width = Math.max(0.24, entity.getBbWidth() * 0.55);
+        double height = Math.max(0.36, entity.getBbHeight() * 0.42);
+        serverLevel.sendParticles(BF_SPARKS_RED_DUST, center.x, center.y, center.z, 18, width, height, width, 0.012);
+        serverLevel.sendParticles(BF_SPARKS_BLACK_DUST, center.x, center.y - 0.05, center.z, 10, width * 0.85, height * 0.72, width * 0.85, 0.006);
+        serverLevel.sendParticles(ParticleTypes.ELECTRIC_SPARK, center.x, center.y, center.z, 14, width, height, width, 0.2);
+        serverLevel.sendParticles(ParticleTypes.FLASH, center.x, center.y + height * 0.35, center.z, 1, 0.04, 0.04, 0.04, 0.0);
     }
 
     public static void tryConfirmBlackFlashCombatHit(ServerPlayer player, LivingEntity target, String source) {
         if (player == null || target == null || target == player || target.level().isClientSide()) {
             return;
         }
-        CompoundTag data = player.getPersistentData();
-        if ("living_hurt".equals(source) || "living_damage".equals(source)) {
-            BlueRedPurpleNukeMod.recordRecentBlackFlashServerHit(player, target, source);
+        if (!BlueRedPurpleNukeMod.canUseBlackFlash(player)) {
+            return;
         }
+        CompoundTag data = player.getPersistentData();
+        BlueRedPurpleNukeMod.recordRecentBlackFlashServerHit(player, target, source);
         if (!data.getBoolean("addon_bf_guaranteed") || !data.getBoolean("addon_bf_waiting_hit") || !BlueRedPurpleNukeMod.isBlackFlashGuaranteeActive(player)) {
             return;
         }
@@ -1231,6 +2071,17 @@ public class BlueRedPurpleNukeMod {
             return;
         }
         BlueRedPurpleNukeMod.confirmBlackFlashGuaranteeHit(player, source);
+    }
+
+    private static LivingEntity resolveRecentBlackFlashHitTarget(ServerPlayer player, CompoundTag data) {
+        if (player == null || data == null || !data.contains("addon_bf_recent_hit_entity_id")) {
+            return null;
+        }
+        Entity entity = player.serverLevel().getEntity(data.getInt("addon_bf_recent_hit_entity_id"));
+        if (entity instanceof LivingEntity living && living != player && living.isAlive()) {
+            return living;
+        }
+        return null;
     }
 
     private static void recordRecentBlackFlashServerHit(ServerPlayer player, LivingEntity target, String source) {
@@ -1347,6 +2198,10 @@ public class BlueRedPurpleNukeMod {
         if (player == null) {
             return false;
         }
+        if (!BlueRedPurpleNukeMod.canUseBlackFlash(player)) {
+            BlueRedPurpleNukeMod.clearBlackFlashRuntimeState(player);
+            return false;
+        }
         CompoundTag data = player.getPersistentData();
         long confirmedNonce = data.getLong("addon_bf_guarantee_nonce");
         long confirmedAge = data.contains("addon_bf_release_tick") ? player.serverLevel().getGameTime() - data.getLong("addon_bf_release_tick") : -1L;
@@ -1360,17 +2215,29 @@ public class BlueRedPurpleNukeMod {
         BlueRedPurpleNukeMod.clearBlackFlashGuarantee(player);
         data.putBoolean("addon_bf_timed_feedback_sent", true);
         data.putBoolean("addon_bf_expire_feedback_sent", true);
+        boolean completesFlow = BlueRedPurpleNukeMod.willCompleteBlackFlashFlow(player, data);
+        if (!completesFlow) {
+            ModNetworking.sendBlackFlashFeedback(player, true, true);
+        }
         BlueRedPurpleNukeMod.advanceBlackFlashFlow(player, data);
         data.putBoolean("addon_bf_released", false);
         data.putBoolean("addon_bf_waiting_hit", false);
         data.putBoolean("addon_bf_timing_resolved", true);
         data.putBoolean("addon_bf_guaranteed", false);
         data.putBoolean("addon_bf_charging", false);
+        BlueRedPurpleNukeMod.applyBlackFlashGlow(player, BlueRedPurpleNukeMod.resolveRecentBlackFlashHitTarget(player, data));
         BlueRedPurpleNukeMod.clearBlackFlashTiming(data);
         BlueRedPurpleNukeMod.armBlackFlashResolvedCastGate(data, player.serverLevel().getGameTime());
-        ModNetworking.sendBlackFlashFeedback(player, true, true);
         ModNetworking.sendBlackFlashSync(player);
         return true;
+    }
+
+    private static boolean willCompleteBlackFlashFlow(ServerPlayer player, CompoundTag data) {
+        if (player == null || data == null || !AddonGameRules.blackFlashFlow(player)) {
+            return false;
+        }
+        int flowMax = BlueRedPurpleNukeMod.getBlackFlashFlowMax(player);
+        return Math.max(0, data.getInt("addon_bf_flow")) + 1 >= flowMax;
     }
 
     private static void expireBlackFlashGuaranteeIfNeeded(ServerPlayer player, CompoundTag data) {
@@ -1499,6 +2366,12 @@ public class BlueRedPurpleNukeMod {
         }
         if (!AddonGameRules.enabled(player, AddonGameRules.BLACK_FLASH_ENABLED, AddonGameRules.BLACK_FLASH_BLESSING_ENABLED)) {
             return;
+        }
+        CompoundTag data = player.getPersistentData();
+        long nowTick = player.level().getGameTime();
+        if (data.getLong("jjkbrp_bf_completion_textbox_last_tick") != nowTick) {
+            data.putLong("jjkbrp_bf_completion_textbox_last_tick", nowTick);
+            ModNetworking.showBlackFlashCompletionTextBox(player);
         }
         ServerLevel level = player.serverLevel();
         double x = player.getX();
@@ -1916,10 +2789,10 @@ public class BlueRedPurpleNukeMod {
         }
         ServerLevel serverLevel = (ServerLevel)level;
         LivingEntity owner = BlueRedPurpleNukeMod.resolveOwner(serverLevel, ownerUUID);
-        if (!(owner instanceof Player player)) {
+        if (owner == null) {
             return false;
         }
-        boolean useOgCrouchLowCharge = BlueRedPurpleNukeMod.shouldUseOgCrouchLowChargeRoute(redEntity, player);
+        boolean useOgCrouchLowCharge = BlueRedPurpleNukeMod.shouldUseOgCrouchLowChargeRoute(redEntity, owner);
         return !useOgCrouchLowCharge;
     }
 
@@ -1951,7 +2824,7 @@ public class BlueRedPurpleNukeMod {
         return launchStarted;
     }
 
-    private static boolean shouldUseOgCrouchLowChargeRoute(LivingEntity redEntity, Player owner) {
+    private static boolean shouldUseOgCrouchLowChargeRoute(LivingEntity redEntity, LivingEntity owner) {
         CompoundTag data = redEntity.getPersistentData();
         if (data.getBoolean("addon_red_route_mode_locked")) {
             boolean useOg = data.getBoolean("addon_red_use_og");
@@ -1962,10 +2835,10 @@ public class BlueRedPurpleNukeMod {
         }
         double routedCnt6 = BlueRedPurpleNukeMod.getRedRouteCnt6(redEntity, owner);
         boolean launchStarted = BlueRedPurpleNukeMod.hasRedLaunchStarted(redEntity);
-        if (owner.isCrouching() && routedCnt6 < 5.0) {
+        if (owner.isShiftKeyDown() && routedCnt6 < 5.0) {
             data.putBoolean("addon_red_crouch_cast_seen", true);
         }
-        boolean liveDecision = (owner.isCrouching() || data.getBoolean("addon_red_crouch_cast_seen")) && routedCnt6 < 5.0;
+        boolean liveDecision = (owner.isShiftKeyDown() || data.getBoolean("addon_red_crouch_cast_seen")) && routedCnt6 < 5.0;
         data.putBoolean("addon_red_use_og", liveDecision);
         if (launchStarted) {
             data.putBoolean("addon_red_route_mode_locked", true);
@@ -2009,11 +2882,10 @@ public class BlueRedPurpleNukeMod {
         }
         ServerLevel serverLevel = (ServerLevel)world;
         LivingEntity owner = BlueRedPurpleNukeMod.resolveOwner(serverLevel, ownerUUID);
-        if (!(owner instanceof Player)) {
+        if (owner == null) {
             return;
         }
-        Player ownerPlayer = (Player)owner;
-        if (BlueRedPurpleNukeMod.shouldUseOgCrouchLowChargeRoute(redEntity, ownerPlayer)) {
+        if (BlueRedPurpleNukeMod.shouldUseOgCrouchLowChargeRoute(redEntity, owner)) {
             AIRedProcedure.execute((LevelAccessor)serverLevel, (Entity)redEntity);
             return;
         }
@@ -2042,9 +2914,9 @@ public class BlueRedPurpleNukeMod {
                 return;
             }
             double effectiveCnt6 = Math.max(Math.max(cachedCnt6, ownerCnt6), routedCnt6);
-            boolean isCrouching = ownerPlayer.isCrouching();
+            boolean isCrouching = owner.isShiftKeyDown();
             // Route crouch low-charge Red back into the original AIRed path using the cast-locked route decision, so releasing crouch after launch cannot bounce the orb back into addon control.
-            if (BlueRedPurpleNukeMod.shouldUseOgCrouchLowChargeRoute(redEntity, ownerPlayer)) {
+            if (BlueRedPurpleNukeMod.shouldUseOgCrouchLowChargeRoute(redEntity, owner)) {
                 AIRedProcedure.execute((LevelAccessor)serverLevel, (Entity)redEntity);
                 return;
             }
@@ -2625,34 +3497,34 @@ public class BlueRedPurpleNukeMod {
             if (blueCnt6 <= 0.0) {
                 blueCnt6 = blueEntity.getPersistentData().getDouble("cnt6");
             }
-            if (blueCnt6 < 5.0 || !(owner instanceof Player)) continue;
-            Player ownerPlayer = (Player)owner;
-            double currentCE = ((JujutsucraftModVariables.PlayerVariables)ownerPlayer.getCapability((Capability)JujutsucraftModVariables.PLAYER_VARIABLES_CAPABILITY, null).orElse((Object)new JujutsucraftModVariables.PlayerVariables())).PlayerCursePower;
-            double ceThreshold = AddonGameRules.nonNegativeInt(ownerPlayer, AddonGameRules.GOJO_PURPLE_CE_THRESHOLD, (int)NUKE_CE_THRESHOLD);
-            double ceCost = AddonGameRules.nonNegativeInt(ownerPlayer, AddonGameRules.GOJO_PURPLE_CE_COST, (int)NUKE_CE_COST);
-            double hpThreshold = Math.max(0.0D, AddonGameRules.intValue(ownerPlayer, AddonGameRules.GOJO_PURPLE_HP_THRESHOLD_PERCENT, (int)Math.round(NUKE_HP_THRESHOLD * 100.0D))) / 100.0D;
-            if (currentCE < ceThreshold || (double)(ownerPlayer.getHealth() / ownerPlayer.getMaxHealth()) > hpThreshold) continue;
+            if (blueCnt6 < 5.0 || owner == null) continue;
+            Player ownerPlayer = owner instanceof Player ? (Player)owner : null;
+            double currentCE = ownerPlayer == null ? Double.MAX_VALUE : ((JujutsucraftModVariables.PlayerVariables)ownerPlayer.getCapability((Capability)JujutsucraftModVariables.PLAYER_VARIABLES_CAPABILITY, null).orElse((Object)new JujutsucraftModVariables.PlayerVariables())).PlayerCursePower;
+            double ceThreshold = ownerPlayer == null ? 0.0D : AddonGameRules.nonNegativeInt(ownerPlayer, AddonGameRules.GOJO_PURPLE_CE_THRESHOLD, (int)NUKE_CE_THRESHOLD);
+            double ceCost = ownerPlayer == null ? 0.0D : AddonGameRules.nonNegativeInt(ownerPlayer, AddonGameRules.GOJO_PURPLE_CE_COST, (int)NUKE_CE_COST);
+            double hpThreshold = Math.max(0.0D, AddonGameRules.intValue(owner, AddonGameRules.GOJO_PURPLE_HP_THRESHOLD_PERCENT, (int)Math.round(NUKE_HP_THRESHOLD * 100.0D))) / 100.0D;
+            if (ownerPlayer != null && (currentCE < ceThreshold || (double)(ownerPlayer.getHealth() / ownerPlayer.getMaxHealth()) > hpThreshold)) continue;
             double cx = blueEntity.getX();
             double cy = blueEntity.getY();
             double cz = blueEntity.getZ();
             double HP = 800.0;
-            if (ownerPlayer.hasEffect(MobEffects.DAMAGE_BOOST)) {
-                HP = 800 + ownerPlayer.getEffect(MobEffects.DAMAGE_BOOST).getAmplifier() * 80;
+            if (owner.hasEffect(MobEffects.DAMAGE_BOOST)) {
+                HP = 800 + owner.getEffect(MobEffects.DAMAGE_BOOST).getAmplifier() * 80;
             }
             double xPower = redEntity.getPersistentData().getDouble("x_power");
             double yPower = redEntity.getPersistentData().getDouble("y_power");
             double zPower = redEntity.getPersistentData().getDouble("z_power");
-            serverLevel.getServer().getCommands().performPrefixedCommand(new CommandSourceStack(CommandSource.NULL, new Vec3(cx, cy, cz), Vec2.ZERO, serverLevel, 4, "", (Component)Component.literal((String)""), serverLevel.getServer(), null).withSuppressedOutput(), "summon jujutsucraft:purple ~ ~ ~ {Health:" + Math.round(HP) + "f,Attributes:[{Name:generic.max_health,Base:" + Math.round(HP) + "}],Rotation:[" + ownerPlayer.getYRot() + "F," + ownerPlayer.getXRot() + "F]}");
+            serverLevel.getServer().getCommands().performPrefixedCommand(new CommandSourceStack(CommandSource.NULL, new Vec3(cx, cy, cz), Vec2.ZERO, serverLevel, 4, "", (Component)Component.literal((String)""), serverLevel.getServer(), null).withSuppressedOutput(), "summon jujutsucraft:purple ~ ~ ~ {Health:" + Math.round(HP) + "f,Attributes:[{Name:generic.max_health,Base:" + Math.round(HP) + "}],Rotation:[" + owner.getYRot() + "F," + owner.getXRot() + "F]}");
             Vec3 center = new Vec3(cx, cy, cz);
             double redCnt6 = BlueRedPurpleNukeMod.getEffectiveRedCnt6(redEntity);
             boolean purpleSpawned = false;
             List<Entity> purples = world.getEntitiesOfClass(Entity.class, new AABB(center, center).inflate(2.0), e -> true).stream().sorted(Comparator.comparingDouble(e -> e.distanceToSqr(center))).toList();
             for (Entity purpleE : purples) {
                 if (!(purpleE instanceof PurpleEntity) || purpleE.getPersistentData().getDouble("NameRanged_ranged") != 0.0) continue;
-                SetRangedAmmoProcedure.execute((Entity)ownerPlayer, (Entity)purpleE);
+                SetRangedAmmoProcedure.execute((Entity)owner, (Entity)purpleE);
                 purpleE.getPersistentData().putBoolean("explode", true);
                 purpleE.getPersistentData().putBoolean("addon_purple_fusion", true);
-                purpleE.getPersistentData().putString("OWNER_UUID", ownerPlayer.getStringUUID());
+                purpleE.getPersistentData().putString("OWNER_UUID", owner.getStringUUID());
                 double maxCnt6 = Math.min(PURPLE_FUSION_CNT6_CAP, Math.max(redCnt6, blueCnt6) + 1.0);
                 purpleE.getPersistentData().putDouble("cnt6", maxCnt6);
                 purpleE.getPersistentData().putInt("jjkbrp_inf_rank_pass_count", 0);
@@ -2674,7 +3546,10 @@ public class BlueRedPurpleNukeMod {
                 purpleSpawned = true;
                 break;
             }
-            if (purpleSpawned) {
+            if (purpleSpawned && ownerPlayer != null) {
+                String purpleName = BlueRedPurpleNukeMod.translatedTechniqueName("jujutsu.technique.purple", "Hollow Purple");
+                ModNetworking.showTechniqueNameTextBox(ownerPlayer, purpleName, ModNetworking.techniqueTextBoxColor(purpleName, false, false, 15.0D), BOX_TEXT_WHITE, true);
+                BlueRedPurpleNukeMod.playTechniqueUseVoice(ownerPlayer, SKILL_GOJO_PURPLE);
                 double finalCE = currentCE;
                 ownerPlayer.getCapability(JujutsucraftModVariables.PLAYER_VARIABLES_CAPABILITY, null).ifPresent(cap -> {
                     cap.PlayerCursePower = finalCE - ceCost;
@@ -2787,6 +3662,28 @@ public class BlueRedPurpleNukeMod {
             && (int)Math.round(vars.PlayerSelectCurseTechnique) == 5
             && player.getPersistentData().getBoolean("infinity")
             && player.hasEffect((MobEffect)JujutsucraftModMobEffects.SIX_EYES.get());
+    }
+
+    public static boolean shouldGojoTeleportConsumeDodge(ServerPlayer player) {
+        if (player == null || !(player.level() instanceof ServerLevel serverLevel)) {
+            return false;
+        }
+        CompoundTag data = player.getPersistentData();
+        if (data.getBoolean(GOJO_TP_PENDING)) {
+            return true;
+        }
+        if (!BlueRedPurpleNukeMod.isGojoTeleportTapEligible(player)) {
+            return false;
+        }
+        if (data.getInt(GOJO_TP_CD) > 0) {
+            return false;
+        }
+        JujutsucraftModVariables.PlayerVariables vars = player.getCapability(JujutsucraftModVariables.PLAYER_VARIABLES_CAPABILITY, null).orElse(new JujutsucraftModVariables.PlayerVariables());
+        double ceCost = AddonGameRules.nonNegativeInt(player, AddonGameRules.GOJO_TELEPORT_CE_COST, (int)GOJO_TELEPORT_CE_COST);
+        if (vars.PlayerCursePower < ceCost) {
+            return false;
+        }
+        return BlueRedPurpleNukeMod.findGojoTeleportTarget(serverLevel, player) != null;
     }
 
     private static boolean tryArmGojoTeleport(ServerPlayer player, ServerLevel serverLevel, CompoundTag data, long now) {
@@ -3341,18 +4238,17 @@ public class BlueRedPurpleNukeMod {
             return;
         }
         LivingEntity owner = BlueRedPurpleNukeMod.resolveOwner(serverLevel, ownerUUID);
-        if (!(owner instanceof Player)) {
+        if (owner == null) {
             return;
         }
-        Player playerOwner = (Player)owner;
-        Vec3 eye = playerOwner.getEyePosition(1.0f);
-        Vec3 rawLookAim = playerOwner.getLookAngle();
+        Vec3 eye = owner.getEyePosition(1.0f);
+        Vec3 rawLookAim = owner.getLookAngle();
         if (rawLookAim.lengthSqr() < 1.0E-6) {
             return;
         }
         Vec3 look = rawLookAim.normalize();
         Vec3 rayEnd = eye.add(look.scale(20.0));
-        BlockHitResult lookHit = serverLevel.clip(new ClipContext(eye, rayEnd, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, (Entity)playerOwner));
+        BlockHitResult lookHit = serverLevel.clip(new ClipContext(eye, rayEnd, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, (Entity)owner));
         double targetDist = 20.0;
         if (lookHit != null && lookHit.getType() == HitResult.Type.BLOCK) {
             targetDist = Math.min(targetDist, eye.distanceTo(lookHit.getLocation()));
@@ -3370,8 +4266,8 @@ public class BlueRedPurpleNukeMod {
         blueEntity.getPersistentData().putDouble("x_power", look.x * 0.2);
         blueEntity.getPersistentData().putDouble("y_power", look.y * 0.2);
         blueEntity.getPersistentData().putDouble("z_power", look.z * 0.2);
-        blueEntity.setYRot(playerOwner.getYRot());
-        blueEntity.setXRot(playerOwner.getXRot());
+        blueEntity.setYRot(owner.getYRot());
+        blueEntity.setXRot(owner.getXRot());
     }
 
     /**
@@ -3390,7 +4286,9 @@ public class BlueRedPurpleNukeMod {
         if (timer <= blueEntity.getPersistentData().getInt("linger_damage_ticks")) {
             BlueRedPurpleNukeMod.applyOriginalBlueDamageTick(serverLevel, blueEntity, cnt6, orbPos);
         }
-        List<LivingEntity> nearby = serverLevel.getEntitiesOfClass(LivingEntity.class, new AABB(orbPos, orbPos).inflate(pullRadius), e -> e.isAlive() && e != blueEntity && !BlueRedPurpleNukeMod.isOwnerOrOwnedRika(e, owner) && !(e instanceof BlueEntity) && !(e instanceof RedEntity) && !(e instanceof PurpleEntity));
+        // Exclude the caster even if owner entity resolution momentarily fails: match the stored
+        // OWNER_UUID string directly so Blue never pulls its own owner (Gojo).
+        List<LivingEntity> nearby = serverLevel.getEntitiesOfClass(LivingEntity.class, new AABB(orbPos, orbPos).inflate(pullRadius), e -> e.isAlive() && e != blueEntity && !BlueRedPurpleNukeMod.isBlueOwnerByUuid(e, ownerUUID) && !BlueRedPurpleNukeMod.isOwnerOrOwnedRika(e, owner) && !(e instanceof BlueEntity) && !(e instanceof RedEntity) && !(e instanceof PurpleEntity));
         for (LivingEntity target : nearby) {
             Vec3 delta = orbPos.subtract(target.position().add(0.0, (double)target.getBbHeight() * 0.5, 0.0));
             double dist = delta.length();
@@ -3432,7 +4330,6 @@ public class BlueRedPurpleNukeMod {
      * @return true when is owner crouching succeeds; otherwise false.
      */
     private boolean isOwnerCrouching(LivingEntity blueEntity) {
-        Player p;
         Level level = blueEntity.level();
         if (!(level instanceof ServerLevel)) {
             return false;
@@ -3443,7 +4340,7 @@ public class BlueRedPurpleNukeMod {
             return false;
         }
         LivingEntity owner = BlueRedPurpleNukeMod.resolveOwner(serverLevel, uuid);
-        return owner instanceof Player && (p = (Player)owner).isCrouching();
+        return owner != null && owner.isShiftKeyDown();
     }
 
     /**
@@ -3521,6 +4418,25 @@ public class BlueRedPurpleNukeMod {
         return null;
     }
 
+    /**
+     * Fallback owner check that matches an entity against the stored OWNER_UUID string directly.
+     *
+     * <p>Blue's owner exclusion normally relies on a resolved owner {@link LivingEntity}, but if
+     * that resolution momentarily fails (returns {@code null}), the owner would no longer be
+     * excluded and Blue would start pulling its own caster (Gojo). Matching the raw UUID string
+     * guarantees the caster is always skipped regardless of entity-resolution timing.</p>
+     *
+     * @param candidate the nearby entity being evaluated for pull.
+     * @param ownerUUID the stored owner UUID string from the Blue orb.
+     * @return {@code true} when the candidate is the Blue orb's owner.
+     */
+    private static boolean isBlueOwnerByUuid(Entity candidate, String ownerUUID) {
+        if (candidate == null || ownerUUID == null || ownerUUID.isBlank()) {
+            return false;
+        }
+        return ownerUUID.equals(candidate.getStringUUID());
+    }
+
     private static boolean isOwnerOrOwnedRika(Entity candidate, LivingEntity owner) {
         if (candidate == null || owner == null) {
             return false;
@@ -3565,19 +4481,18 @@ public class BlueRedPurpleNukeMod {
             return;
         }
         LivingEntity owner = BlueRedPurpleNukeMod.resolveOwner(serverLevel, ownerUUID);
-        if (!(owner instanceof Player)) {
+        if (owner == null) {
             return;
         }
         double ownerScale = BlueRedPurpleNukeMod.getOwnerRankDamageScale(owner);
         double rankBonus = Math.max(0.0, ownerScale - 1.0);
         double pullRadius = AddonGameRules.scaled(owner, BLUE_FULL_PULL_RADIUS * (1.0 + rankBonus * 0.35), AddonGameRules.GOJO_BLUE_PULL_RADIUS_PERCENT, 100);
         double pullStrength = AddonGameRules.scaled(owner, BLUE_FULL_PULL_STRENGTH * (1.0 + rankBonus * 0.45), AddonGameRules.GOJO_BLUE_PULL_STRENGTH_PERCENT, 100);
-        Player playerOwner = (Player)owner;
-        Vec3 eye = playerOwner.getEyePosition(1.0f);
-        Vec3 rawLook = playerOwner.getLookAngle();
+        Vec3 eye = owner.getEyePosition(1.0f);
+        Vec3 rawLook = owner.getLookAngle();
         Vec3 look = rawLook.lengthSqr() < 1.0E-6 ? new Vec3(0.0, 0.0, 1.0) : rawLook.normalize();
         Vec3 currentPos = blueEntity.position();
-        Vec3 desiredPos = BlueRedPurpleNukeMod.getBlueFullChargeAimTargetPosition(serverLevel, playerOwner, blueEntity, eye, look);
+        Vec3 desiredPos = BlueRedPurpleNukeMod.getBlueFullChargeAimTargetPosition(serverLevel, owner, blueEntity, eye, look);
         Vec3 orbTravel = desiredPos.subtract(currentPos);
         Vec3 newPos = desiredPos;
         if (orbTravel.length() > 1.1) {
@@ -3592,8 +4507,8 @@ public class BlueRedPurpleNukeMod {
         blueEntity.getPersistentData().putDouble("x_power", look.x * 0.2);
         blueEntity.getPersistentData().putDouble("y_power", look.y * 0.2);
         blueEntity.getPersistentData().putDouble("z_power", look.z * 0.2);
-        blueEntity.setYRot(playerOwner.getYRot());
-        blueEntity.setXRot(playerOwner.getXRot());
+        blueEntity.setYRot(owner.getYRot());
+        blueEntity.setXRot(owner.getXRot());
         blueEntity.addEffect(new MobEffectInstance(MobEffects.LUCK, 5, 15, false, false));
         int aimTicks = blueEntity.getPersistentData().getInt("addon_aim_ticks");
         BlueRedPurpleNukeMod.emitCrouchFullChargeBlueOgEffects(serverLevel, blueEntity, newPos, aimTicks);
@@ -3667,7 +4582,10 @@ public class BlueRedPurpleNukeMod {
         double effectivePullRadius = Math.max(0.1, pullRadius);
         double effectivePullStrength = Math.max(0.0, pullStrength);
         Vec3 normalizedLook = lookDir.lengthSqr() > 1.0E-6 ? lookDir.normalize() : new Vec3(0.0, 0.0, 1.0);
-        List<LivingEntity> nearby = serverLevel.getEntitiesOfClass(LivingEntity.class, new AABB(orbPos, orbPos).inflate(effectivePullRadius), e -> e.isAlive() && e != blueEntity && !BlueRedPurpleNukeMod.isOwnerOrOwnedRika(e, owner) && !(e instanceof BlueEntity) && !(e instanceof RedEntity) && !(e instanceof PurpleEntity));
+        // Exclude the caster even if owner entity resolution momentarily fails: match the stored
+        // OWNER_UUID string directly so Blue never pulls its own owner (Gojo).
+        String ownerUUID = blueEntity.getPersistentData().getString("OWNER_UUID");
+        List<LivingEntity> nearby = serverLevel.getEntitiesOfClass(LivingEntity.class, new AABB(orbPos, orbPos).inflate(effectivePullRadius), e -> e.isAlive() && e != blueEntity && !BlueRedPurpleNukeMod.isBlueOwnerByUuid(e, ownerUUID) && !BlueRedPurpleNukeMod.isOwnerOrOwnedRika(e, owner) && !(e instanceof BlueEntity) && !(e instanceof RedEntity) && !(e instanceof PurpleEntity));
         String blueLockUuid = blueEntity.getUUID().toString();
         long gameTime = serverLevel.getGameTime();
         for (LivingEntity entity : nearby) {
@@ -3719,9 +4637,9 @@ public class BlueRedPurpleNukeMod {
      * @param look normalized owner look vector.
      * @return clamped target position for the current full-charge Blue aim tick.
      */
-    private static Vec3 getBlueFullChargeAimTargetPosition(ServerLevel serverLevel, Player playerOwner, LivingEntity blueEntity, Vec3 eye, Vec3 look) {
+    private static Vec3 getBlueFullChargeAimTargetPosition(ServerLevel serverLevel, LivingEntity owner, LivingEntity blueEntity, Vec3 eye, Vec3 look) {
         Vec3 rayEnd = eye.add(look.scale(BLUE_CROUCH_MAX_DISTANCE));
-        BlockHitResult lookHit = serverLevel.clip(new ClipContext(eye, rayEnd, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, (Entity)playerOwner));
+        BlockHitResult lookHit = serverLevel.clip(new ClipContext(eye, rayEnd, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, (Entity)owner));
         double targetDist = BLUE_CROUCH_MAX_DISTANCE;
         if (lookHit != null && lookHit.getType() == HitResult.Type.BLOCK) {
             targetDist = Math.min(targetDist, eye.distanceTo(lookHit.getLocation()));

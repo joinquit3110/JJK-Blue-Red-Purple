@@ -10,7 +10,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Random;
 import net.mcreator.jujutsucraft.addon.ClientEvents;
+import net.mcreator.jujutsucraft.addon.combat.ComboState;
 import net.mcreator.jujutsucraft.addon.ModNetworking;
+import net.mcreator.jujutsucraft.addon.ui.ReferenceStyle;
 import net.mcreator.jujutsucraft.network.JujutsucraftModVariables;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -123,6 +125,11 @@ extends Screen {
 
     private boolean isYutaCopyEntry(ModNetworking.WheelTechniqueEntry entry) {
         return entry.selectId() >= (double)ModNetworking.YUTA_COPY_ENTRY_BASE && entry.selectId() < (double)ModNetworking.YUTA_SUREHIT_ENTRY_BASE;
+    }
+
+    private boolean isYutaSureHitEntry(ModNetworking.WheelTechniqueEntry entry) {
+        return entry.selectId() >= (double)ModNetworking.YUTA_SUREHIT_ENTRY_BASE
+                || Math.abs(entry.selectId() - (double)ModNetworking.YUTA_SUREHIT_CLEAR_ENTRY_ID) <= 0.001D;
     }
 
     /**
@@ -291,7 +298,9 @@ extends Screen {
             }
             int alpha = cooldownBlocked && showCooldownOverlay ? 170 : (isHovered ? 200 : (isSelected ? 160 : 90));
             alpha = (int)((float)alpha * ease);
-            this.drawArcSlice(pose, cx, cy, currentInner, outerR, startAngle, endAngle, r, g, b, alpha);
+            int sliceColor = r << 16 | g << 8 | b;
+            this.drawSkillArcSlice(pose, cx, cy, currentInner, outerR, startAngle, endAngle,
+                    sliceColor, alpha, isHovered, isSelected, cooldownBlocked && showCooldownOverlay);
             // Cooldown overlays darken the unavailable slice and draw a sweep arc so the player can judge remaining lockout at a glance.
             if (cooldownBlocked && showCooldownOverlay && skillCooldownMax > 0) {
                 float cdSecs;
@@ -328,9 +337,9 @@ extends Screen {
             float y2 = (float)cy + (float)Math.sin(rad) * currentRadius;
             this.drawLine(pose, x1, y1, x2, y2, 255, 255, 255, (int)(40.0f * ease));
         }
-        this.drawRingOutline(pose, cx, cy, currentRadius, 255, 255, 255, (int)(60.0f * ease), 1.5f);
-        this.drawRingOutline(pose, cx, cy, currentInner, 255, 255, 255, (int)(40.0f * ease), 1.0f);
-        this.drawFilledCircle(pose, cx, cy, 6.0f * ease, 200, 200, 200, (int)(120.0f * ease));
+        this.drawRingOutline(pose, cx, cy, currentRadius, 56, 189, 248, (int)(72.0f * ease), 1.5f);
+        this.drawRingOutline(pose, cx, cy, currentInner, 239, 68, 68, (int)(48.0f * ease), 1.0f);
+        this.drawFilledCircleGradient(pose, cx, cy, 6.0f * ease, 0x141D34, 0x03050D, (int)(140.0f * ease));
         RenderSystem.disableBlend();
         pose.popPose();
     }
@@ -419,6 +428,10 @@ extends Screen {
             List<ModNetworking.WheelTechniqueEntry> pageEntries = this.currentTechniques();
             if (!pageEntries.isEmpty() && this.isYutaCopyEntry(pageEntries.get(0))) {
                 title = "Rika Copies";
+            } else if (!pageEntries.isEmpty() && this.isYutaSureHitEntry(pageEntries.get(0))) {
+                title = "Rika Sure-Hit";
+            } else if (!pageEntries.isEmpty() && net.mcreator.jujutsucraft.addon.tenshadows.TenShadowsWheel.isEntry(pageEntries.get(0).selectId())) {
+                title = "Shikigami Orders";
             } else {
                 title = this.currentPage < pageTitles.length ? pageTitles[this.currentPage] : "Cursed Spirits (Page " + (this.currentPage + 1) + ")";
             }
@@ -503,7 +516,17 @@ extends Screen {
         }
         Minecraft mc = Minecraft.getInstance();
         long elapsed = mc.level != null ? mc.level.getGameTime() - this.openTick : 0L;
-        return Math.max(0, tech.cooldownRemainingTicks() - (int)elapsed);
+        int remaining = Math.max(0, tech.cooldownRemainingTicks() - (int)elapsed);
+        int state = ClientPacketHandler.ClientMartialCache.state;
+        if (tech.physical()
+                && ClientPacketHandler.ClientMartialCache.isFresh(1200L)
+                && (state == ComboState.BEATDOWN.ordinal()
+                || state == ComboState.BEATDOWN_FINISHER.ordinal()
+                || state == ComboState.COUNTER_BEATDOWN.ordinal())) {
+            remaining = Math.max(remaining, ClientPacketHandler.ClientCooldownCache.getRemaining(true));
+            remaining = Math.max(remaining, 1);
+        }
+        return remaining;
     }
 
     /**
@@ -578,6 +601,23 @@ extends Screen {
      * @param a a used by this method.
      */
     private void drawArcSlice(PoseStack pose, float cx, float cy, float innerR, float outerR, float startDeg, float endDeg, int r, int g, int b, int a) {
+        int rgb = r << 16 | g << 8 | b;
+        this.drawArcSliceGradient(pose, cx, cy, innerR, outerR, startDeg, endDeg, rgb, rgb, a);
+    }
+
+    private void drawSkillArcSlice(PoseStack pose, float cx, float cy, float innerR, float outerR,
+                                   float startDeg, float endDeg, int baseRgb, int alpha,
+                                   boolean hovered, boolean selected, boolean cooldownBlocked) {
+        int cleanBase = baseRgb & 0xFFFFFF;
+        float lightAmount = cooldownBlocked ? 0.05f : (hovered ? 0.24f : (selected ? 0.16f : 0.10f));
+        float darkAmount = cooldownBlocked ? 0.58f : (hovered ? 0.26f : (selected ? 0.32f : 0.40f));
+        int outerRgb = ReferenceStyle.blend(0xFFFFFF, cleanBase, lightAmount);
+        int innerRgb = ReferenceStyle.blend(0x02040A, cleanBase, darkAmount);
+        this.drawArcSliceGradient(pose, cx, cy, innerR, outerR, startDeg, endDeg, outerRgb, innerRgb, alpha);
+    }
+
+    private void drawArcSliceGradient(PoseStack pose, float cx, float cy, float innerR, float outerR,
+                                      float startDeg, float endDeg, int outerRgb, int innerRgb, int a) {
         int segments = 24;
         float step = (endDeg - startDeg) / (float)segments;
         Tesselator t = Tesselator.getInstance();
@@ -585,12 +625,20 @@ extends Screen {
         RenderSystem.setShader(GameRenderer::getPositionColorShader);
         buf.begin(VertexFormat.Mode.TRIANGLE_STRIP, DefaultVertexFormat.POSITION_COLOR);
         Matrix4f matrix = pose.last().pose();
+        int outerRColor = outerRgb >> 16 & 0xFF;
+        int outerGColor = outerRgb >> 8 & 0xFF;
+        int outerBColor = outerRgb & 0xFF;
+        int innerRColor = innerRgb >> 16 & 0xFF;
+        int innerGColor = innerRgb >> 8 & 0xFF;
+        int innerBColor = innerRgb & 0xFF;
         for (int i = 0; i <= segments; ++i) {
             float angle = (float)Math.toRadians(startDeg + step * (float)i);
             float cosA = (float)Math.cos(angle);
             float sinA = (float)Math.sin(angle);
-            buf.vertex(matrix, cx + cosA * outerR, cy + sinA * outerR, 0.0f).color(r, g, b, a).endVertex();
-            buf.vertex(matrix, cx + cosA * innerR, cy + sinA * innerR, 0.0f).color(r, g, b, (int)((float)a * 0.6f)).endVertex();
+            buf.vertex(matrix, cx + cosA * outerR, cy + sinA * outerR, 0.0f)
+                    .color(outerRColor, outerGColor, outerBColor, a).endVertex();
+            buf.vertex(matrix, cx + cosA * innerR, cy + sinA * innerR, 0.0f)
+                    .color(innerRColor, innerGColor, innerBColor, (int)((float)a * 0.72f)).endVertex();
         }
         t.end();
     }
@@ -665,16 +713,28 @@ extends Screen {
      * @param a a used by this method.
      */
     private void drawFilledCircle(PoseStack pose, float cx, float cy, float radius, int r, int g, int b, int a) {
+        int rgb = r << 16 | g << 8 | b;
+        this.drawFilledCircleGradient(pose, cx, cy, radius, rgb, rgb, a);
+    }
+
+    private void drawFilledCircleGradient(PoseStack pose, float cx, float cy, float radius, int centerRgb, int edgeRgb, int a) {
         int segments = 24;
         Tesselator t = Tesselator.getInstance();
         BufferBuilder buf = t.getBuilder();
         RenderSystem.setShader(GameRenderer::getPositionColorShader);
         buf.begin(VertexFormat.Mode.TRIANGLE_FAN, DefaultVertexFormat.POSITION_COLOR);
         Matrix4f matrix = pose.last().pose();
-        buf.vertex(matrix, cx, cy, 0.0f).color(r, g, b, a).endVertex();
+        int centerR = centerRgb >> 16 & 0xFF;
+        int centerG = centerRgb >> 8 & 0xFF;
+        int centerB = centerRgb & 0xFF;
+        int edgeR = edgeRgb >> 16 & 0xFF;
+        int edgeG = edgeRgb >> 8 & 0xFF;
+        int edgeB = edgeRgb & 0xFF;
+        buf.vertex(matrix, cx, cy, 0.0f).color(centerR, centerG, centerB, a).endVertex();
         for (int i = 0; i <= segments; ++i) {
             float angle = (float)Math.toRadians(360.0 * (double)i / (double)segments);
-            buf.vertex(matrix, cx + (float)Math.cos(angle) * radius, cy + (float)Math.sin(angle) * radius, 0.0f).color(r, g, b, (int)((float)a * 0.5f)).endVertex();
+            buf.vertex(matrix, cx + (float)Math.cos(angle) * radius, cy + (float)Math.sin(angle) * radius, 0.0f)
+                    .color(edgeR, edgeG, edgeB, (int)((float)a * 0.62f)).endVertex();
         }
         t.end();
     }
@@ -828,8 +888,16 @@ extends Screen {
         this.confirmFlash = this.effectsEnabled() ? 1.0f : 0.0f;
         this.spawnConfirmParticles(tech);
         this.playConfirmSound(tech);
-        if (this.isYutaCopyEntry(tech)) {
-            ModNetworking.CHANNEL.sendToServer((Object)new ModNetworking.SelectYutaCopyPacket(tech.selectId(), true));
+        if (net.mcreator.jujutsucraft.addon.tenshadows.TenShadowsWheel.isEntry(tech.selectId())) {
+            ModNetworking.CHANNEL.sendToServer(new net.mcreator.jujutsucraft.addon.tenshadows.net.TenShadowsCommandPacket(tech.selectId()));
+        } else if (this.isYutaCopyEntry(tech)) {
+            if (Screen.hasShiftDown()) {
+                ModNetworking.CHANNEL.sendToServer((Object)new ModNetworking.RemoveYutaCopyPacket(tech.selectId()));
+            } else {
+                ModNetworking.CHANNEL.sendToServer((Object)new ModNetworking.SelectYutaCopyPacket(tech.selectId(), false));
+            }
+        } else if (this.isYutaSureHitEntry(tech)) {
+            ModNetworking.CHANNEL.sendToServer((Object)new ModNetworking.SelectYutaCopyPacket(tech.selectId(), false));
         } else if (this.isSpiritEntry(tech)) {
             int spiritSlot = (int)Math.round(tech.selectId()) - 100;
             ModNetworking.CHANNEL.sendToServer((Object)new ModNetworking.SelectSpiritPacket(spiritSlot));
@@ -879,6 +947,18 @@ extends Screen {
      * @return true when mouse released succeeds; otherwise false.
      */
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if ((button == 1 || button == 2) && !this.selectionConfirmed && !this.closing) {
+            List<ModNetworking.WheelTechniqueEntry> techniques = this.currentTechniques();
+            if (this.hoveredIndex >= 0 && this.hoveredIndex < techniques.size()) {
+                ModNetworking.WheelTechniqueEntry tech = techniques.get(this.hoveredIndex);
+                if (this.isYutaCopyEntry(tech)) {
+                    this.selectionConfirmed = true;
+                    ModNetworking.CHANNEL.sendToServer((Object)new ModNetworking.RemoveYutaCopyPacket(tech.selectId()));
+                    this.onClose();
+                    return true;
+                }
+            }
+        }
         if (button == 0 && !this.selectionConfirmed && !this.closing) {
             this.confirmSelection();
             return true;

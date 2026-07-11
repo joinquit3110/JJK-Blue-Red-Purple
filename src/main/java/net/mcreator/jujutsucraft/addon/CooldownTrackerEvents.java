@@ -41,13 +41,13 @@ public class CooldownTrackerEvents {
     // Amount of stored combat bonus removed per tick once the player leaves combat.
     private static final double BF_COMBAT_DECAY = 0.06;
     // Maximum combat-generated bonus percentage for standard characters.
-    private static final double BF_COMBAT_MAX_NORMAL = 15.0;
+    private static final double BF_COMBAT_MAX_NORMAL = 1.5;
     // Maximum combat-generated bonus percentage for Yuji.
-    private static final double BF_COMBAT_MAX_YUJI = 28.0;
+    private static final double BF_COMBAT_MAX_YUJI = 3.0;
     // Final Black Flash percentage cap applied to standard characters.
-    private static final double BF_PERCENT_CAP_NORMAL = 15.0;
+    private static final double BF_PERCENT_CAP_NORMAL = 2.5;
     // Final Black Flash percentage cap applied to Yuji.
-    private static final double BF_PERCENT_CAP_YUJI = 30.0;
+    private static final double BF_PERCENT_CAP_YUJI = 5.0;
     // Near-death cooldown reduction, in ticks, granted when Black Flash procs in the supported path.
     private static final int ND_COOLDOWN_REDUCTION = 120;
     // How many CONSECUTIVE server ticks the live DOMAIN_EXPANSION effect must read absent
@@ -91,13 +91,26 @@ public class CooldownTrackerEvents {
             if (bfCd > 0) {
                 data.putInt("jjkbrp_bf_cd", bfCd - 1);
             }
+            if (!BlueRedPurpleNukeMod.canUseBlackFlash(player2)) {
+                boolean dirty = data.getDouble("addon_bf_chance") != 0.0D || data.getDouble("addon_bf_combat_bonus") != 0.0D
+                        || data.getBoolean("addon_bf_charging") || data.getBoolean("addon_bf_guaranteed")
+                        || data.getBoolean("addon_bf_waiting_hit") || data.getInt("addon_bf_flow") != 0
+                        || data.getInt("addon_bf_flow_cd") != 0;
+                data.putDouble("addon_bf_chance", 0.0D);
+                data.putDouble("addon_bf_combat_bonus", 0.0D);
+                if (dirty) {
+                    BlueRedPurpleNukeMod.clearBlackFlashRuntimeState(player2);
+                }
+            } else {
             // Build the live Black Flash chance multiplier from advancements, effects, character bonuses, and current risk state.
             double bonusMultiplier = 1.0;
+            boolean hasDeepConcentration = false;
             if (player2.hasEffect((MobEffect)JujutsucraftModMobEffects.ZONE.get())) {
                 amp2 = player2.getEffect((MobEffect)JujutsucraftModMobEffects.ZONE.get()).getAmplifier();
                 bonusMultiplier += 2.0 + (double)amp2;
             }
             if (player2.hasEffect((MobEffect)JujutsucraftModMobEffects.DEEP_CONCENTRATION.get())) {
+                hasDeepConcentration = true;
                 amp2 = player2.getEffect((MobEffect)JujutsucraftModMobEffects.DEEP_CONCENTRATION.get()).getAmplifier();
                 bonusMultiplier += 75.0 + 5.0 * (double)(amp2 + 1);
             }
@@ -122,7 +135,7 @@ public class CooldownTrackerEvents {
             long lastCombatTick = data.getLong("addon_bf_last_combat_tick");
             boolean inCombat = (long)player2.tickCount - lastCombatTick < 100L;
             double combatBonus = data.getDouble("addon_bf_combat_bonus");
-            double rate = 0.004;
+            double rate = 0.0015;
             if (hasBfExperience) {
                 rate *= 1.2;
             }
@@ -132,8 +145,8 @@ public class CooldownTrackerEvents {
             if (isYuji) {
                 rate *= 1.6;
             }
-            double combatMax = isYuji ? 28.0 : 15.0;
-            double percentCap = isYuji ? 30.0 : 15.0;
+            double combatMax = isYuji ? BF_COMBAT_MAX_YUJI : BF_COMBAT_MAX_NORMAL;
+            double percentCap = AddonGameRules.blackFlashCapPercent(player2, isYuji, hasDeepConcentration);
             // Combat gradually ramps the proc rate up, then decays it once the player falls out of the recent-combat window.
             combatBonus = inCombat ? Math.min(combatMax, combatBonus + rate) : Math.max(0.0, combatBonus - 0.06);
             data.putDouble("addon_bf_combat_bonus", combatBonus);
@@ -159,6 +172,7 @@ public class CooldownTrackerEvents {
                         player2.displayClientMessage((Component)Component.literal((String)"\u00a7d\u00a7l\u2605 Black Flash Mastery Achieved! \u2605"), false);
                     }
                 }
+            }
             }
         }
         if (player2.tickCount % 10 == 0) {

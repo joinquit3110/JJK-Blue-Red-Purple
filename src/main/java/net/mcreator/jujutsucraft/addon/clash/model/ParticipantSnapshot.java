@@ -4,8 +4,10 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import net.mcreator.jujutsucraft.addon.AddonGameRules;
 import net.mcreator.jujutsucraft.addon.DomainMasteryCapabilityProvider;
 import net.mcreator.jujutsucraft.addon.DomainMasteryData;
+import net.mcreator.jujutsucraft.addon.DomainMasteryProperties;
 import net.mcreator.jujutsucraft.addon.clash.power.GradePower;
 import net.mcreator.jujutsucraft.addon.util.DomainForm;
 import net.mcreator.jujutsucraft.init.JujutsucraftModMobEffects;
@@ -72,7 +74,9 @@ public record ParticipantSnapshot(
     int remainingEffectTicks,
     int strengthAmplifier,
     double gradeMultiplier,
-    @Nullable DomainMasteryData mastery
+    @Nullable DomainMasteryData mastery,
+    boolean barrierPowerPropertyEnabled,
+    boolean barrierRefinementPropertyEnabled
 ) {
 
     /**
@@ -134,6 +138,9 @@ public record ParticipantSnapshot(
 
         boolean isPlayer = caster instanceof Player;
         DomainMasteryData mastery = null;
+        boolean radiusPropertyEnabled = true;
+        boolean barrierPowerPropertyEnabled = true;
+        boolean barrierRefinementPropertyEnabled = true;
         double clashRadius = mapRadius;
         if (isPlayer) {
             Player player = (Player) caster;
@@ -141,8 +148,11 @@ public record ParticipantSnapshot(
                 .getCapability(DomainMasteryCapabilityProvider.DOMAIN_MASTERY_CAPABILITY)
                 .resolve()
                 .orElse(null);
+            radiusPropertyEnabled = AddonGameRules.domainMasteryProperty(player, DomainMasteryProperties.RADIUS_BOOST);
+            barrierPowerPropertyEnabled = AddonGameRules.domainMasteryProperty(player, DomainMasteryProperties.BARRIER_POWER);
+            barrierRefinementPropertyEnabled = AddonGameRules.domainMasteryProperty(player, DomainMasteryProperties.BARRIER_REFINEMENT);
             if (mastery != null) {
-                clashRadius = mapRadius * mastery.getRadiusRuntimeMultiplier();
+                clashRadius = mapRadius * (radiusPropertyEnabled ? mastery.getRadiusRuntimeMultiplier() : 1.0);
             }
         }
 
@@ -157,7 +167,9 @@ public record ParticipantSnapshot(
             remainingEffectTicks,
             strengthAmplifier,
             GradePower.multiplier(caster),
-            mastery
+            mastery,
+            barrierPowerPropertyEnabled,
+            barrierRefinementPropertyEnabled
         );
     }
 }

@@ -2,7 +2,6 @@ package net.mcreator.jujutsucraft.addon.mixin;
 
 import net.mcreator.jujutsucraft.addon.AddonGameRules;
 import net.mcreator.jujutsucraft.addon.ModNetworking;
-import net.mcreator.jujutsucraft.addon.logic.FugaDustLogic;
 import net.mcreator.jujutsucraft.addon.util.DomainAddonUtils;
 import net.mcreator.jujutsucraft.network.JujutsucraftModVariables;
 import net.mcreator.jujutsucraft.procedures.OpenProcedure;
@@ -44,7 +43,7 @@ public abstract class OpenSukunaFugaUseMixin {
             data.putBoolean("jjkbrp_sukuna_fuga_no_cooldown_casting", true);
             // Record that Fuga was fired while a domain is still active so the
             // post-domain cooldown reset is suppressed for this session (Req 4.6).
-            if (FugaDustLogic.isFugaIdentity(charId, selectId)
+            if (jjkbrp$isFugaIdentity(charId, selectId)
                     && DomainAddonUtils.isActiveSukunaIncompleteShrine(player)) {
                 data.putBoolean("jjkbrp_sukuna_incomplete_fuga_used", true);
             }
@@ -98,5 +97,9 @@ public abstract class OpenSukunaFugaUseMixin {
             data.remove("jjkbrp_sukuna_fuga_reward_casting");
             data.remove("jjkbrp_sukuna_fuga_no_cooldown_casting");
         }
+    }
+
+    private static boolean jjkbrp$isFugaIdentity(int charId, double selectId) {
+        return charId == 1 && Math.round(selectId) == 7;
     }
 }

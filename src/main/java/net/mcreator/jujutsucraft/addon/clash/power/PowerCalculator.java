@@ -155,11 +155,15 @@ public final class PowerCalculator {
      * @return the mastery multiplier
      */
     public static double masteryMultiplier(@Nullable DomainMasteryData data) {
+        return masteryMultiplier(data, true);
+    }
+
+    public static double masteryMultiplier(@Nullable DomainMasteryData data, boolean barrierPowerPropertyEnabled) {
         if (data == null) {
             return 1.0;
         }
         int masteryLevel = data.getDomainMasteryLevel();
-        int barrierPowerLevel = data.getEffectivePropertyLevel(DomainMasteryProperties.BARRIER_POWER);
+        int barrierPowerLevel = barrierPowerPropertyEnabled ? data.getEffectivePropertyLevel(DomainMasteryProperties.BARRIER_POWER) : 0;
         return (1.0 + masteryLevel * MASTERY_MULT_PER_LEVEL)
             * (1.0 + barrierPowerLevel * MASTERY_MULT_PER_BARRIER_POWER);
     }
@@ -339,14 +343,14 @@ public final class PowerCalculator {
         double df = durationFactor(snap.remainingEffectTicks());
         double ff = formFactor(snap.form());
         double rf = radiusFactor(snap.clashRadius());
-        double mm = masteryMultiplier(mastery);
+        double mm = masteryMultiplier(mastery, snap.barrierPowerPropertyEnabled());
         double mfb = masteryFlatBonus(mastery);
         double gm = Math.max(1.0, snap.gradeMultiplier());
 
         double basePower = bs * didMult;
         double p = basePower * hf * df * ff * rf * mm * gm + mfb;
 
-        double barrierRefinementFactor = barrierRefinementFactor(snap.form(), opponentForm, mastery);
+        double barrierRefinementFactor = barrierRefinementFactor(snap.form(), opponentForm, mastery, snap.barrierRefinementPropertyEnabled());
         double afterRefinement = p * barrierRefinementFactor;
 
         double finalPower = clampNonNegative(afterRefinement);
@@ -367,10 +371,14 @@ public final class PowerCalculator {
     }
 
     public static double barrierRefinementFactor(DomainForm selfForm, DomainForm opponentForm, @Nullable DomainMasteryData data) {
+        return barrierRefinementFactor(selfForm, opponentForm, data, true);
+    }
+
+    public static double barrierRefinementFactor(DomainForm selfForm, DomainForm opponentForm, @Nullable DomainMasteryData data, boolean barrierRefinementPropertyEnabled) {
         if (data == null || opponentForm != DomainForm.OPEN || selfForm == DomainForm.OPEN) {
             return 1.0;
         }
-        int refinementLevel = data.getEffectivePropertyLevel(DomainMasteryProperties.BARRIER_REFINEMENT);
+        int refinementLevel = barrierRefinementPropertyEnabled ? data.getEffectivePropertyLevel(DomainMasteryProperties.BARRIER_REFINEMENT) : 0;
         return 1.0 + refinementLevel * BARRIER_REFINEMENT_PER_LEVEL;
     }
 }

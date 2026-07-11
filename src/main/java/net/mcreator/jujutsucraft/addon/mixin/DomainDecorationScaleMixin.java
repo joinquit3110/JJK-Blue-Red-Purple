@@ -1,6 +1,7 @@
 package net.mcreator.jujutsucraft.addon.mixin;
 
 import net.mcreator.jujutsucraft.addon.AddonGameRules;
+import net.mcreator.jujutsucraft.addon.DomainMasteryProperties;
 import net.mcreator.jujutsucraft.addon.util.DomainAddonUtils;
 import net.mcreator.jujutsucraft.addon.util.PehkuiDomainScaleUtil;
 import net.mcreator.jujutsucraft.entity.DomainExpansionEntityEntity;
@@ -61,6 +62,9 @@ public abstract class DomainDecorationScaleMixin {
         }
         LivingEntity owner = jjkbrp$findDomainOwnerCovering(level, self);
         if (owner == null) {
+            return;
+        }
+        if (!AddonGameRules.domainMasteryProperty(owner, DomainMasteryProperties.RADIUS_BOOST)) {
             return;
         }
         PehkuiDomainScaleUtil.applyDecorationScale(self, owner.getPersistentData());

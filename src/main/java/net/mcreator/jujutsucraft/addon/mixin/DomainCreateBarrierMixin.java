@@ -5,6 +5,7 @@ import net.mcreator.jujutsucraft.addon.AddonGameRules;
 import net.mcreator.jujutsucraft.addon.DomainFormPolicy;
 import net.mcreator.jujutsucraft.addon.DomainMasteryCapabilityProvider;
 import net.mcreator.jujutsucraft.addon.DomainMasteryData;
+import net.mcreator.jujutsucraft.addon.DomainMasteryProperties;
 import net.mcreator.jujutsucraft.addon.util.DomainAddonUtils;
 import net.mcreator.jujutsucraft.init.JujutsucraftModMobEffects;
 import net.mcreator.jujutsucraft.network.JujutsucraftModVariables;
@@ -104,7 +105,7 @@ public abstract class DomainCreateBarrierMixin {
                 nbt.putDouble("jjkbrp_domain_id_runtime", (double)Math.round(domainId));
             }
             nbt.putDouble("jjkbrp_barrier_refinement", policy.barrierRefinement());
-            double radiusBonus = AddonGameRules.domainRadiusRules(world) ? data.getRadiusRuntimeMultiplier() * AddonGameRules.percent(world, AddonGameRules.DOMAIN_RADIUS_PERCENT, 100) : 1.0D;
+            double radiusBonus = AddonGameRules.domainRadiusRules(world) && AddonGameRules.domainMasteryProperty(player, DomainMasteryProperties.RADIUS_BOOST) ? data.getRadiusRuntimeMultiplier() * AddonGameRules.percent(world, AddonGameRules.DOMAIN_RADIUS_PERCENT, 100) : 1.0D;
             try {
                 JujutsucraftModVariables.MapVariables mapVars = JujutsucraftModVariables.MapVariables.get((LevelAccessor)world);
                 double origRadius = mapVars.DomainExpansionRadius;
@@ -184,6 +185,8 @@ public abstract class DomainCreateBarrierMixin {
             nbt.remove("jjkbrp_incomplete_session_active");
             boolean sukunaIncompleteSureHit = form == DomainMasteryData.FORM_INCOMPLETE
                     && Math.round(policyDomainId) == 1L
+                    && DomainAddonUtils.passesCleaveCovenantShrineGate(player)
+                    && AddonGameRules.domainMasteryCleaveCovenant(player)
                     && data.isSukunaIncompleteSureHitUnlocked();
             nbt.putBoolean("jjkbrp_sukuna_incomplete_surehit_active", sukunaIncompleteSureHit);
             if (sukunaIncompleteSureHit) {
@@ -485,7 +488,7 @@ public abstract class DomainCreateBarrierMixin {
     private static int jjkbrp$resolveDomainDurationTicks(Player player, DomainMasteryData data, int baseDuration, int effectAmplifier) {
         double openDurationMultiplier;
         boolean openEffect;
-        int finalDuration = AddonGameRules.domainDurationRules(player) ? data.resolveFinalDurationTicks(baseDuration) : baseDuration;
+        int finalDuration = AddonGameRules.domainDurationRules(player) && AddonGameRules.domainMasteryProperty(player, DomainMasteryProperties.DURATION_EXTEND) ? data.resolveFinalDurationTicks(baseDuration) : baseDuration;
         boolean bl = openEffect = effectAmplifier > 0 || player.getPersistentData().getBoolean("jjkbrp_open_form_active");
         if (openEffect && (openDurationMultiplier = player.getPersistentData().getDouble("jjkbrp_open_duration_multiplier")) > 0.0) {
             finalDuration = Math.max(1, (int)Math.round((double)finalDuration * openDurationMultiplier));

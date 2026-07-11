@@ -20,7 +20,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Gives active player Yuta a placeholder Authentic Mutual Love sword from domain decorations without using vanilla copy randomization.
+ * Routes Authentic Mutual Love domain sword pickup through the addon Yuta copy store instead of the
+ * base random-copy decoration path.
  */
 @Mixin(value = {EntityItemRightClickedOnEntityProcedure.class}, remap = false)
 public class EntityItemRightClickedOnEntityProcedureMixin {

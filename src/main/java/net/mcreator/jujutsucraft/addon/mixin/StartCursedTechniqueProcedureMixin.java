@@ -3,8 +3,11 @@ package net.mcreator.jujutsucraft.addon.mixin;
 import java.util.UUID;
 import net.mcreator.jujutsucraft.addon.AddonGameRules;
 import net.mcreator.jujutsucraft.addon.ModNetworking;
+import net.mcreator.jujutsucraft.addon.combat.ComboHandler;
+import net.mcreator.jujutsucraft.addon.tenshadows.TenShadowsCosts;
 import net.mcreator.jujutsucraft.addon.util.DomainAddonUtils;
 import net.mcreator.jujutsucraft.addon.util.DomainCostUtils;
+import net.mcreator.jujutsucraft.init.JujutsucraftModItems;
 import net.mcreator.jujutsucraft.init.JujutsucraftModMobEffects;
 import net.mcreator.jujutsucraft.network.JujutsucraftModVariables;
 import net.mcreator.jujutsucraft.procedures.StartCursedTechniqueProcedure;
@@ -31,6 +34,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public class StartCursedTechniqueProcedureMixin {
     // Maximum cooldown duration allowed for incomplete-domain casts.
     private static final int JJKBRP$INCOMPLETE_DOMAIN_COOLDOWN_TICKS = 600;
+    private static final String JJKBRP$MARTIAL_LOCK_MESSAGE_TICK = "jjkbrp_martial_lock_message_tick";
+    private static final int JJKBRP$MARTIAL_LOCK_MESSAGE_INTERVAL_TICKS = 30;
 
     /**
      * Injects at the start of technique activation to preview the real domain cost, synchronize the overlay-facing preview values, and cancel the cast if cursed energy is insufficient.
@@ -51,6 +56,33 @@ public class StartCursedTechniqueProcedureMixin {
             return;
         }
         Player player = (Player)entity;
+        // Yuta's tagged sword casts deliberately spend no CE in the base procedure.
+        // Snapshot that before the procedure clears `used_item`, otherwise the
+        // intercepted summon could refund CE that was never charged.
+        boolean freeYutaItemCast = player.getMainHandItem().is(JujutsucraftModItems.SWORD_OKKOTSU_YUTA.get())
+                && player.getMainHandItem().getOrCreateTag().getBoolean("used_item");
+        TenShadowsCosts.recordOriginalCastPayment(player, !freeYutaItemCast);
+        if (TenShadowsCosts.selectedBaseSlotOnCooldown(player)) {
+            ci.cancel();
+            return;
+        }
+        JujutsucraftModVariables.PlayerVariables selectedVars = player.getCapability(JujutsucraftModVariables.PLAYER_VARIABLES_CAPABILITY, null).orElse(new JujutsucraftModVariables.PlayerVariables());
+        if (ComboHandler.tryConfirmGrabHoldSkillInput(world, player)) {
+            ci.cancel();
+            return;
+        }
+        if (ComboHandler.shouldBlockSkillUse(player)) {
+            CompoundTag data = player.getPersistentData();
+            long now = player.tickCount;
+            long lastMessage = data.getLong(JJKBRP$MARTIAL_LOCK_MESSAGE_TICK);
+            if (ComboHandler.isMartialActionVictim(player) && !ComboHandler.isMartialActionAttacker(player)
+                    && (lastMessage <= 0L || now - lastMessage >= JJKBRP$MARTIAL_LOCK_MESSAGE_INTERVAL_TICKS)) {
+                data.putLong(JJKBRP$MARTIAL_LOCK_MESSAGE_TICK, now);
+                player.displayClientMessage((Component)Component.literal((String)"Martial grab/beatdown locks skill use."), true);
+            }
+            ci.cancel();
+            return;
+        }
         if (!AddonGameRules.domainMastery(player)) {
             return;
         }
@@ -65,7 +97,8 @@ public class StartCursedTechniqueProcedureMixin {
             // Preview the real form-adjusted domain cost here so both the cast gate and the UI can reference the same authoritative value.
             double expectedCost = DomainCostUtils.resolveExpectedDomainCastCost(player, vars);
             boolean incompleteForm = AddonGameRules.domainForms(player) && DomainCostUtils.resolveEffectiveForm(player) == 0;
-            vars.PlayerSelectCurseTechniqueCost = baseCost;
+            player.getPersistentData().putDouble("jjkbrp_domain_cast_cost_original_select", baseCost);
+            vars.PlayerSelectCurseTechniqueCost = expectedCost;
             vars.syncPlayerVariables((Entity)player);
             player.getPersistentData().putDouble("jjkbrp_domain_cast_cost_preview", expectedCost);
             if (incompleteForm) {
@@ -77,6 +110,8 @@ public class StartCursedTechniqueProcedureMixin {
             if (!player.isCreative() && vars.PlayerCursePower < expectedCost) {
                 player.displayClientMessage((Component)Component.translatable((String)"jujutsu.message.dont_use"), true);
                 player.getPersistentData().remove("jjkbrp_pending_incomplete_cd_tune");
+                vars.PlayerSelectCurseTechniqueCost = baseCost;
+                vars.syncPlayerVariables((Entity)player);
                 ci.cancel();
             }
         });
@@ -103,6 +138,11 @@ public class StartCursedTechniqueProcedureMixin {
         }
         JujutsucraftModVariables.PlayerVariables vars = player.getCapability(JujutsucraftModVariables.PLAYER_VARIABLES_CAPABILITY, null).orElse(new JujutsucraftModVariables.PlayerVariables());
         ModNetworking.captureActiveSkillCooldown(player, vars);
+        if (player.getPersistentData().contains("jjkbrp_domain_cast_cost_original_select")) {
+            vars.PlayerSelectCurseTechniqueCost = player.getPersistentData().getDouble("jjkbrp_domain_cast_cost_original_select");
+            vars.syncPlayerVariables((Entity)player);
+            player.getPersistentData().remove("jjkbrp_domain_cast_cost_original_select");
+        }
         // Post-process the captured cooldown because incomplete domains are intentionally capped at a much shorter recovery window.
         StartCursedTechniqueProcedureMixin.jjkbrp$applyIncompleteCooldownTuning(player);
     }

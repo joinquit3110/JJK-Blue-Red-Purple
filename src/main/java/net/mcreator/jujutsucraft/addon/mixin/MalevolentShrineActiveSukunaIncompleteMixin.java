@@ -77,9 +77,10 @@ public abstract class MalevolentShrineActiveSukunaIncompleteMixin {
         if (!(caster instanceof ServerPlayer player)) {
             return false;
         }
-        JujutsucraftModVariables.PlayerVariables vars = player.getCapability(JujutsucraftModVariables.PLAYER_VARIABLES_CAPABILITY, null).orElse(new JujutsucraftModVariables.PlayerVariables());
-        int charId = (int)Math.round(vars.SecondTechnique ? vars.PlayerCurseTechnique2 : vars.PlayerCurseTechnique);
-        if (charId != 1) {
+        if (!AddonGameRules.domainMasteryCleaveCovenant(player)) {
+            return false;
+        }
+        if (!DomainAddonUtils.passesCleaveCovenantShrineGate(player)) {
             return false;
         }
         boolean surehitUnlocked = player.getCapability(DomainMasteryCapabilityProvider.DOMAIN_MASTERY_CAPABILITY, null)

@@ -114,12 +114,59 @@ public class RCTLevel3Handler {
         data.putBoolean(KEY_NEAR_DEATH, true);
         int windowTicks = AddonGameRules.positiveInt(player, AddonGameRules.NEAR_DEATH_WINDOW_TICKS, NEAR_DEATH_WINDOW);
         data.putInt(KEY_ND_TICKS, windowTicks);
+        // Near-Death always releases any active grab/beatdown hold on this victim.
+        net.mcreator.jujutsucraft.addon.combat.ComboHandler.releaseGrabOnNearDeath((LivingEntity) player);
         player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, Math.max(40, windowTicks * 2), 0, false, false));
         ModNetworking.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), (Object)new NearDeathPacket(true, windowTicks));
+        // Hidden mechanic: entering Near-Death also rips off (and starts reversing) the head or torso.
+        RCTLevel3Handler.severRandomVitalForNearDeath(player);
         player.displayClientMessage((Component)Component.literal((String)"\u00a7c\u00a7l\u2665 Near Death"), true);
     }
 
     // ===== NEAR-DEATH TICKING AND CLOSE-CALL PROGRESSION =====
+
+    /** Random source for choosing which vital part is torn off when Near-Death triggers. */
+    private static final java.util.Random VITAL_RNG = new java.util.Random();
+
+    /**
+     * Randomly severs (and immediately starts reversing) the head or torso when Near-Death triggers.
+     *
+     * <p>This is the inverse of losing the head/torso causing Near-Death: now Near-Death itself rips a
+     * vital part off for dramatic effect. The part is set to reverse from zero so the player can heal it
+     * back with active RCT during or after the survival window.</p>
+     *
+     * @param player player entering Near-Death
+     */
+    private static void severRandomVitalForNearDeath(ServerPlayer player) {
+        if (!AddonGameRules.nearDeathVitalSever(player)) {
+            return;
+        }
+        LimbCapabilityProvider.get((LivingEntity)player).ifPresent(data -> {
+            java.util.List<LimbType> vital = new java.util.ArrayList<LimbType>();
+            if (data.getState(LimbType.HEAD) == LimbState.INTACT) {
+                vital.add(LimbType.HEAD);
+            }
+            if (data.getState(LimbType.BODY) == LimbState.INTACT) {
+                vital.add(LimbType.BODY);
+            }
+            if (vital.isEmpty()) {
+                return;
+            }
+            LimbType pick = vital.get(VITAL_RNG.nextInt(vital.size()));
+            data.setState(pick, LimbState.REVERSING);
+            data.setRegenProgress(pick, 0.0f);
+            data.setBloodDripTicks(AddonGameRules.nonNegativeInt(player, AddonGameRules.LIMB_BLOOD_DRIP_TICKS, 200));
+            LimbParticles.spawnSeverBloodBurst((LivingEntity)player, pick);
+            if (pick == LimbType.HEAD) {
+                LimbSounds.playHeadSeverSound((LivingEntity)player);
+            } else {
+                LimbSounds.playSeverSound((LivingEntity)player);
+            }
+            LimbGameplayHandler.refreshDebuffs((LivingEntity)player, data);
+            LimbSyncPacket.sendToTrackingPlayers((LivingEntity)player, data);
+            LimbSyncPacket.sendToPlayer(player, (LivingEntity)player, data);
+        });
+    }
 
     /**
      * Updates the near-death countdown and tracks close-call progress toward RCT Level 3.
@@ -220,6 +267,9 @@ public class RCTLevel3Handler {
         int required = AddonGameRules.positiveInt(player, AddonGameRules.RCT_LEVEL3_CLOSE_CALLS_REQUIRED, RCT_L3_UNLOCK_COUNT);
         if (count >= required) {
             RCTLevel3Handler.grantAdvancement(player, "jjkblueredpurple:rct_level_3");
+            if (RCTLevel3Handler.hasAdvancement(player, "jjkblueredpurple:rct_level_3")) {
+                RctAwakeningCutscene.start(player);
+            }
             player.displayClientMessage((Component)Component.literal((String)"\u00a7b\u00a7l\u2605 RCT Mastery Unlocked! \u2605"), false);
         }
     }

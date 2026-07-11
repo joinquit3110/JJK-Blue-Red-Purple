@@ -19,6 +19,7 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ItemLike;
+import net.mcreator.jujutsucraft.addon.ui.RuleView;
 
 public class AddonGameRulesScreen extends Screen {
     private static final int PANEL_MAX_W = 880;
@@ -43,6 +44,7 @@ public class AddonGameRulesScreen extends Screen {
     private String selectedTabId = "";
     private String searchText = "";
     private int scrollOffset = 0;
+    private int tabScrollOffset = 0;
     private boolean needsRebuild = false;
     private boolean playedOpenSound = false;
     private int lastHoveredControl = -1;
@@ -139,18 +141,21 @@ public class AddonGameRulesScreen extends Screen {
                 this.requestSnapshot();
                 return true;
             }
-            List<TabSummary> tabs = this.tabs();
-            for (int i = 0; i < tabs.size(); i++) {
-                UiRect bounds = this.tabBounds(i);
-                if (bounds.contains(mouseX, mouseY)) {
-                    TabSummary tab = tabs.get(i);
-                    if (!tab.id.equals(this.selectedTabId)) {
-                        this.selectedTabId = tab.id;
-                        this.scrollOffset = 0;
-                        this.playUiSound(SoundEvents.BOOK_PAGE_TURN, 0.10f, 0.92f + i * 0.03f);
-                        this.rebuildWidgets();
+            if (this.sidebarTabViewport().contains(mouseX, mouseY)) {
+                List<TabSummary> tabs = this.tabs();
+                int end = Math.min(tabs.size(), this.tabScrollOffset + this.visibleTabCount());
+                for (int i = this.tabScrollOffset; i < end; i++) {
+                    UiRect bounds = this.tabBounds(i);
+                    if (bounds.contains(mouseX, mouseY)) {
+                        TabSummary tab = tabs.get(i);
+                        if (!tab.id.equals(this.selectedTabId)) {
+                            this.selectedTabId = tab.id;
+                            this.scrollOffset = 0;
+                            this.playUiSound(SoundEvents.BOOK_PAGE_TURN, 0.10f, 0.92f + i * 0.03f);
+                            this.rebuildWidgets();
+                        }
+                        return true;
                     }
-                    return true;
                 }
             }
             List<AddonGameRules.RuleSnapshot> visible = this.filteredRules();
@@ -198,6 +203,14 @@ public class AddonGameRulesScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double amount) {
+        if (this.sidebarTabViewport().contains(mouseX, mouseY)) {
+            int old = this.tabScrollOffset;
+            int max = this.maxTabScroll();
+            if (amount > 0.0) this.tabScrollOffset = Math.max(0, this.tabScrollOffset - 1);
+            else if (amount < 0.0) this.tabScrollOffset = Math.min(max, this.tabScrollOffset + 1);
+            this.clampTabScroll();
+            return old != this.tabScrollOffset || max > 0;
+        }
         if (!this.listBounds().contains(mouseX, mouseY)) {
             return super.mouseScrolled(mouseX, mouseY, amount);
         }
@@ -251,6 +264,8 @@ public class AddonGameRulesScreen extends Screen {
         this.lastLayoutScreenW = this.width;
         this.lastLayoutScreenH = this.height;
         this.clampScroll();
+        this.ensureSelectedTabVisible();
+        this.clampTabScroll();
         UiRect search = this.searchBounds();
         UiRect searchText = this.searchTextBounds(search);
         this.searchBox = new EditBox(this.font, searchText.x(), searchText.y(), searchText.w(), searchText.h(), Component.literal("Search"));
@@ -360,7 +375,9 @@ public class AddonGameRulesScreen extends Screen {
 
     private void drawSidebar(GuiGraphics g, int mouseX, int mouseY) {
         List<TabSummary> tabs = this.tabs();
-        for (int i = 0; i < tabs.size(); i++) {
+        this.clampTabScroll();
+        int end = Math.min(tabs.size(), this.tabScrollOffset + this.visibleTabCount());
+        for (int i = this.tabScrollOffset; i < end; i++) {
             TabSummary tab = tabs.get(i);
             UiRect bounds = this.tabBounds(i);
             boolean active = tab.id.equals(this.selectedTabId);
@@ -379,6 +396,7 @@ public class AddonGameRulesScreen extends Screen {
             g.fill(badge.x(), badge.y(), badge.right(), badge.bottom(), argb(active ? 210 : 120, blend(accent, 0x050711, 0.32f)));
             g.drawString(this.font, count, badge.x() + (badge.w() - this.font.width(count)) / 2, badge.y() + 3, argb(active ? 255 : 190, active ? accent : COLOR_TEXT_DIM), false);
         }
+        this.drawTabScrollBar(g, tabs);
     }
 
     private void drawRuleRows(GuiGraphics g, int mouseX, int mouseY) {
@@ -395,7 +413,7 @@ public class AddonGameRulesScreen extends Screen {
             AddonGameRules.RuleSnapshot rule = visible.get(i);
             UiRect row = this.rowBounds(i - start);
             boolean hover = row.contains(mouseX, mouseY);
-            boolean changed = !rule.value().equals(rule.defaultValue());
+            boolean changed = RuleView.isChanged(rule.value(), rule.defaultValue());
             int accent = this.accentForTab(rule.tabId());
             int rowBottom = row.bottom() - 5;
             this.fillVerticalGradient(g, row.x(), row.y(), row.right(), rowBottom, argb(hover ? 248 : 222, hover ? blend(accent, COLOR_ROW_HOVER, 0.16f) : COLOR_ROW_HOVER), argb(hover ? 226 : 198, COLOR_ROW));
@@ -427,18 +445,9 @@ public class AddonGameRulesScreen extends Screen {
     }
 
     private List<AddonGameRules.RuleSnapshot> filteredRules() {
-        String needle = this.searchText == null ? "" : this.searchText.trim().toLowerCase(Locale.ROOT);
-        ArrayList<AddonGameRules.RuleSnapshot> out = new ArrayList<>();
-        for (AddonGameRules.RuleSnapshot rule : this.allRules) {
-            if (needle.isEmpty()) {
-                if (!this.selectedTabId.isEmpty() && !rule.tabId().equals(this.selectedTabId)) continue;
-            } else {
-                String haystack = (rule.label() + " " + rule.id() + " " + rule.fieldName() + " " + rule.description()).toLowerCase(Locale.ROOT);
-                if (!haystack.contains(needle)) continue;
-            }
-            out.add(rule);
-        }
-        return out;
+        // Tab-independent search when a needle is present, otherwise filter by the selected tab.
+        // Delegates to the pure RuleView.filter helper (Req 2.2, 2.7).
+        return RuleView.filter(this.allRules, this.selectedTabId, this.searchText);
     }
 
     private boolean isSearching() {
@@ -511,8 +520,48 @@ public class AddonGameRulesScreen extends Screen {
         this.scrollOffset = Math.max(0, Math.min(this.scrollOffset, maxScroll));
     }
 
+    private void clampTabScroll() {
+        this.tabScrollOffset = Math.max(0, Math.min(this.tabScrollOffset, this.maxTabScroll()));
+    }
+
+    private void ensureSelectedTabVisible() {
+        List<TabSummary> tabs = this.tabs();
+        if (tabs.isEmpty()) {
+            this.tabScrollOffset = 0;
+            return;
+        }
+        int selected = -1;
+        for (int i = 0; i < tabs.size(); i++) {
+            if (tabs.get(i).id.equals(this.selectedTabId)) {
+                selected = i;
+                break;
+            }
+        }
+        if (selected < 0) {
+            this.clampTabScroll();
+            return;
+        }
+        int visible = this.visibleTabCount();
+        if (selected < this.tabScrollOffset) {
+            this.tabScrollOffset = selected;
+        } else if (selected >= this.tabScrollOffset + visible) {
+            this.tabScrollOffset = selected - visible + 1;
+        }
+        this.clampTabScroll();
+    }
+
     private int visibleRowCount() {
         return Math.max(1, (this.listBottom - this.listTop) / Math.max(1, this.rowH));
+    }
+
+    private int visibleTabCount() {
+        UiRect viewport = this.sidebarTabViewport();
+        int step = this.tabHeight() + this.tabGap();
+        return Math.max(1, (viewport.h() + this.tabGap()) / Math.max(1, step));
+    }
+
+    private int maxTabScroll() {
+        return Math.max(0, this.tabs().size() - this.visibleTabCount());
     }
 
     private String focusedEditorId() {
@@ -561,9 +610,22 @@ public class AddonGameRulesScreen extends Screen {
     }
 
     private UiRect tabBounds(int index) {
-        int tabH = this.panelH < 380 ? 18 : 22;
-        int gap = this.panelH < 380 ? 3 : 4;
-        return new UiRect(this.panelX + 10, this.panelY + this.headerH + 12 + index * (tabH + gap), this.sidebarW - 20, tabH);
+        int visualIndex = index - this.tabScrollOffset;
+        return new UiRect(this.panelX + 10, this.sidebarTabViewport().y() + visualIndex * (this.tabHeight() + this.tabGap()), this.sidebarW - 20, this.tabHeight());
+    }
+
+    private UiRect sidebarTabViewport() {
+        int top = this.panelY + this.headerH + 12;
+        int bottom = this.panelY + this.panelH - 12;
+        return new UiRect(this.panelX + 6, top, Math.max(1, this.sidebarW - 12), Math.max(1, bottom - top));
+    }
+
+    private int tabHeight() {
+        return this.panelH < 380 ? 18 : 22;
+    }
+
+    private int tabGap() {
+        return this.panelH < 380 ? 3 : 4;
     }
 
     private UiRect listBounds() {
@@ -651,11 +713,32 @@ public class AddonGameRulesScreen extends Screen {
         g.fill(trackX, thumbY, trackX + 3, thumbY + thumbH, argb(210, COLOR_BLUE));
     }
 
+    private void drawTabScrollBar(GuiGraphics g, List<TabSummary> tabs) {
+        int visible = this.visibleTabCount();
+        if (tabs.size() <= visible) return;
+        UiRect viewport = this.sidebarTabViewport();
+        int trackX = this.panelX + this.sidebarW - 6;
+        int trackY = viewport.y();
+        int trackH = viewport.h();
+        int thumbH = Math.max(16, (int)((float)visible / (float)tabs.size() * (float)trackH));
+        int max = Math.max(1, tabs.size() - visible);
+        int thumbY = trackY + (int)((float)(trackH - thumbH) * ((float)this.tabScrollOffset / (float)max));
+        g.fill(trackX, trackY, trackX + 2, trackY + trackH, argb(60, COLOR_TEXT_DIM));
+        g.fill(trackX, thumbY, trackX + 2, thumbY + thumbH, argb(190, COLOR_BLUE));
+        if (this.tabScrollOffset > 0) {
+            g.drawString(this.font, "^", trackX - 8, trackY - 1, argb(180, COLOR_TEXT_MID), false);
+        }
+        if (this.tabScrollOffset < max) {
+            g.drawString(this.font, "v", trackX - 8, trackY + trackH - 8, argb(180, COLOR_TEXT_MID), false);
+        }
+    }
+
     private void drawRuleTooltip(GuiGraphics g, AddonGameRules.RuleSnapshot rule, int mouseX, int mouseY) {
         int maxWidth = Math.max(170, Math.min(360, this.width - 28));
         ArrayList<String> lines = new ArrayList<>();
         lines.add(rule.label());
-        lines.addAll(this.wrapText(rule.description(), maxWidth - 20));
+        // Fall back to the identifier label when the description is empty/blank (Req 2.3, 2.4).
+        lines.addAll(this.wrapText(RuleView.displayDescription(rule.label(), rule.description()), maxWidth - 20));
         lines.add("Current: " + rule.value() + "   Default: " + rule.defaultValue());
         lines.add(rule.id());
         int tw = 0;
@@ -707,6 +790,7 @@ public class AddonGameRulesScreen extends Screen {
 
     private ItemStack itemForRule(AddonGameRules.RuleSnapshot rule) {
         String id = rule.id().toLowerCase(Locale.ROOT);
+        if (id.contains("piercingblood")) return new ItemStack((ItemLike)Items.REDSTONE);
         if (id.contains("sound")) return new ItemStack((ItemLike)Items.NOTE_BLOCK);
         if (id.contains("effect") || id.contains("vfx") || id.contains("particle")) return new ItemStack((ItemLike)Items.AMETHYST_SHARD);
         if (id.contains("cooldown") || id.contains("ticks") || id.contains("duration")) return new ItemStack((ItemLike)Items.CLOCK);
@@ -722,14 +806,18 @@ public class AddonGameRulesScreen extends Screen {
         return switch (tabId) {
             case "core" -> new ItemStack((ItemLike)Items.NETHER_STAR);
             case "interface" -> new ItemStack((ItemLike)Items.COMPASS);
+            case "npc_ai" -> new ItemStack((ItemLike)Items.IRON_SWORD);
             case "gojo" -> new ItemStack((ItemLike)Items.ENDER_PEARL);
             case "black_flash" -> new ItemStack((ItemLike)Items.LIGHTNING_ROD);
+            case "blood" -> new ItemStack((ItemLike)Items.REDSTONE);
+            case "piercing_blood" -> new ItemStack((ItemLike)Items.REDSTONE);
             case "domain_clash" -> new ItemStack((ItemLike)Items.AMETHYST_SHARD);
             case "domain" -> new ItemStack((ItemLike)Items.ENDER_EYE);
             case "sukuna" -> new ItemStack((ItemLike)Items.BLAZE_POWDER);
             case "limb" -> new ItemStack((ItemLike)Items.BONE);
             case "rct" -> new ItemStack((ItemLike)Items.GLISTERING_MELON_SLICE);
             case "yuta" -> new ItemStack((ItemLike)Items.DIAMOND_SWORD);
+            case "todo" -> new ItemStack((ItemLike)Items.IRON_AXE);
             default -> new ItemStack((ItemLike)Items.BOOK);
         };
     }
@@ -821,9 +909,12 @@ public class AddonGameRulesScreen extends Screen {
         return switch (name) {
             case "Black Flash" -> "BlackFlash";
             case "Domain Clash" -> "Clash";
+            case "Piercing Blood" -> "PierceBlood";
+            case "NPC AI" -> "NPC";
             case "Sukuna / Fuga" -> "Sukuna";
             case "Near Death / RCT" -> "RCT";
             case "Yuta / Rika" -> "Yuta";
+            case "Todo Bonding" -> "Todo";
             default -> name;
         };
     }
@@ -832,14 +923,18 @@ public class AddonGameRulesScreen extends Screen {
         return switch (tabId) {
             case "core" -> 0xF43F5E;
             case "interface" -> 0x22D3EE;
+            case "npc_ai" -> 0xF97316;
             case "gojo" -> 0x38BDF8;
             case "black_flash" -> 0xFBBF24;
+            case "blood" -> 0xDC2626;
+            case "piercing_blood" -> 0xF43F5E;
             case "domain_clash" -> 0xA78BFA;
             case "domain" -> 0x8B5CF6;
             case "sukuna" -> 0xEF4444;
             case "limb" -> 0x22C55E;
             case "rct" -> 0x34D399;
             case "yuta" -> 0xEC4899;
+            case "todo" -> 0x60A5FA;
             default -> 0x94A3B8;
         };
     }
@@ -858,8 +953,11 @@ public class AddonGameRulesScreen extends Screen {
         if (this.closeBounds().contains(mouseX, mouseY)) return 1;
         if (this.refreshBounds().contains(mouseX, mouseY)) return 2;
         List<TabSummary> tabs = this.tabs();
-        for (int i = 0; i < tabs.size(); i++) {
-            if (this.tabBounds(i).contains(mouseX, mouseY)) return 100 + i;
+        if (this.sidebarTabViewport().contains(mouseX, mouseY)) {
+            int end = Math.min(tabs.size(), this.tabScrollOffset + this.visibleTabCount());
+            for (int i = this.tabScrollOffset; i < end; i++) {
+                if (this.tabBounds(i).contains(mouseX, mouseY)) return 100 + i;
+            }
         }
         List<AddonGameRules.RuleSnapshot> visible = this.filteredRules();
         int visibleRows = this.visibleRowCount();

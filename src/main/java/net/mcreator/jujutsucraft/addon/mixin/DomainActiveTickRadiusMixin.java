@@ -1,6 +1,7 @@
 package net.mcreator.jujutsucraft.addon.mixin;
 
 import net.mcreator.jujutsucraft.addon.AddonGameRules;
+import net.mcreator.jujutsucraft.addon.DomainMasteryProperties;
 import net.mcreator.jujutsucraft.addon.util.DomainRadiusUtils;
 import net.mcreator.jujutsucraft.network.JujutsucraftModVariables;
 import net.mcreator.jujutsucraft.procedures.DomainExpansionOnEffectActiveTickProcedure;
@@ -51,6 +52,9 @@ public class DomainActiveTickRadiusMixin {
             return;
         }
         LivingEntity living = (LivingEntity) entity;
+        if (!AddonGameRules.domainMasteryProperty(living, DomainMasteryProperties.RADIUS_BOOST)) {
+            return;
+        }
         CompoundTag nbt = living.getPersistentData();
         // Clear any stale scaling context first so an interrupted previous tick cannot leak its backup radius into the next execution.
         Double stale = DomainRadiusUtils.getOriginalRadiusIfScaling();

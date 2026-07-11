@@ -117,7 +117,10 @@ public class ClashSyncNetwork implements ClashResolver.SyncSink {
     private void dispatchSnapshot(ClashSession session, ClashOutcome forcedOutcome) {
         LivingEntity a = session.casterA.get();
         LivingEntity b = session.casterB.get();
-        if (!(a instanceof ServerPlayer) && !(b instanceof ServerPlayer)) {
+        if (a == null && b == null) {
+            return;
+        }
+        if (!(a instanceof ServerPlayer) && !(b instanceof ServerPlayer) && !isNpcSpectatorHudEnabled(session)) {
             return;
         }
         int formIdA = getFormId(a);
@@ -200,6 +203,11 @@ public class ClashSyncNetwork implements ClashResolver.SyncSink {
     private static boolean isHudEnabled(ClashSession session) {
         ServerLevel level = resolveLevel(session);
         return level == null || AddonGameRules.domainClashHud(level);
+    }
+
+    private static boolean isNpcSpectatorHudEnabled(ClashSession session) {
+        ServerLevel level = resolveLevel(session);
+        return level == null || AddonGameRules.enabled(level, AddonGameRules.NPC_DOMAIN_CLASH_SPECTATOR_HUD_ENABLED);
     }
 
     private static int sampleInterval(ClashSession session) {

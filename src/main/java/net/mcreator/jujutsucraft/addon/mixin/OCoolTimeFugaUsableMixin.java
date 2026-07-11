@@ -1,7 +1,6 @@
 package net.mcreator.jujutsucraft.addon.mixin;
 
 import net.mcreator.jujutsucraft.addon.AddonGameRules;
-import net.mcreator.jujutsucraft.addon.logic.FugaDustLogic;
 import net.mcreator.jujutsucraft.network.JujutsucraftModVariables;
 import net.mcreator.jujutsucraft.procedures.OCoolTimeProcedure;
 import net.minecraft.world.entity.Entity;
@@ -49,7 +48,7 @@ public class OCoolTimeFugaUsableMixin {
         int charId = (int) Math.round(vars.SecondTechnique ? vars.PlayerCurseTechnique2 : vars.PlayerCurseTechnique);
         // Only the Sukuna + Fuga identity is affected; every other technique/character keeps
         // the unmodified base-mod cooldown readout.
-        if (!FugaDustLogic.isFugaIdentity(charId, vars.PlayerSelectCurseTechnique)) {
+        if (!jjkbrp$isFugaIdentity(charId, vars.PlayerSelectCurseTechnique)) {
             return;
         }
         // Suppress the displayed number only while the addon has genuinely made Fuga usable:
@@ -63,5 +62,9 @@ public class OCoolTimeFugaUsableMixin {
             // Empty string = no cooldown number drawn for Fuga.
             cir.setReturnValue("");
         }
+    }
+
+    private static boolean jjkbrp$isFugaIdentity(int charId, double selectId) {
+        return charId == 1 && Math.round(selectId) == 7;
     }
 }

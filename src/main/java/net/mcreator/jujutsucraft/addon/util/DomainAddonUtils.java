@@ -3,6 +3,7 @@ package net.mcreator.jujutsucraft.addon.util;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.UUID;
+import net.mcreator.jujutsucraft.addon.AddonGameRules;
 import net.mcreator.jujutsucraft.addon.logic.SurehitState;
 import net.mcreator.jujutsucraft.entity.DomainExpansionEntityEntity;
 import net.mcreator.jujutsucraft.init.JujutsucraftModMobEffects;
@@ -16,6 +17,7 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -46,6 +48,10 @@ public class DomainAddonUtils {
 
     /** Persistent data key storing a projectile or helper entity owner's UUID. */
     private static final String TAG_OWNER_UUID = "OWNER_UUID";
+
+    /** Alternate owner UUID keys used by addon-created helper entities. */
+    private static final String TAG_OWNER_UUID_ALT_CAMEL = "OwnerUUID";
+    private static final String TAG_OWNER_UUID_ALT_LOWER = "owner_uuid";
 
     /** Persistent data key storing a numeric owner marker used by the original mod. */
     private static final String TAG_NAME_RANGED = "NameRanged";
@@ -160,6 +166,7 @@ public class DomainAddonUtils {
         }
         nbt.remove("jjkbrp_incomplete_session_active");
         nbt.remove("jjkbrp_incomplete_cancelled");
+        nbt.remove("jjkbrp_incomplete_out_of_range_ticks");
         nbt.remove("jjkbrp_incomplete_runtime_id");
         nbt.remove("jjkbrp_incomplete_runtime_version");
         nbt.remove("jjkbrp_incomplete_runtime_center_x");
@@ -352,6 +359,39 @@ public class DomainAddonUtils {
         return entity != null && entity.hasEffect((MobEffect)JujutsucraftModMobEffects.DOMAIN_EXPANSION.get()) && !DomainAddonUtils.isOpenDomainState(entity) && !DomainAddonUtils.isIncompleteDomainState(entity);
     }
 
+    public static int getActivePlayerTechniqueId(Player player) {
+        if (player == null) {
+            return 0;
+        }
+        JujutsucraftModVariables.PlayerVariables vars = player.getCapability(JujutsucraftModVariables.PLAYER_VARIABLES_CAPABILITY, null)
+                .orElse(new JujutsucraftModVariables.PlayerVariables());
+        double activeTechnique = vars.SecondTechnique ? vars.PlayerCurseTechnique2 : vars.PlayerCurseTechnique;
+        return (int)Math.round(activeTechnique);
+    }
+
+    public static boolean isActualShrineUser(Player player) {
+        if (player == null) {
+            return false;
+        }
+        JujutsucraftModVariables.PlayerVariables vars = player.getCapability(JujutsucraftModVariables.PLAYER_VARIABLES_CAPABILITY, null)
+                .orElse(new JujutsucraftModVariables.PlayerVariables());
+        int primary = (int)Math.round(vars.PlayerCurseTechnique);
+        int secondary = (int)Math.round(vars.PlayerCurseTechnique2);
+        int active = (int)Math.round(vars.SecondTechnique ? vars.PlayerCurseTechnique2 : vars.PlayerCurseTechnique);
+        if (active == 1) {
+            return true;
+        }
+        MobEffect sukunaEffect = (MobEffect)JujutsucraftModMobEffects.SUKUNA_EFFECT.get();
+        return player.hasEffect(sukunaEffect) && (secondary == 1 || primary == 1 || primary == 21 || primary == 6);
+    }
+
+    public static boolean passesCleaveCovenantShrineGate(Player player) {
+        if (player == null) {
+            return false;
+        }
+        return !AddonGameRules.sukunaCleaveCovenantShrineGate(player) || DomainAddonUtils.isActualShrineUser(player);
+    }
+
     public static int resolveRuntimeDomainId(LivingEntity entity) {
         if (entity == null) {
             return 0;
@@ -379,6 +419,12 @@ public class DomainAddonUtils {
 
     public static boolean isActiveSukunaIncompleteShrine(LivingEntity caster) {
         if (caster == null) {
+            return false;
+        }
+        if (caster instanceof Player player && !AddonGameRules.domainMasteryCleaveCovenant(player)) {
+            return false;
+        }
+        if (caster instanceof Player player && !DomainAddonUtils.passesCleaveCovenantShrineGate(player)) {
             return false;
         }
         // Build a pure SurehitState from the same live NBT/runtime reads the predicate
@@ -424,12 +470,18 @@ public class DomainAddonUtils {
     public static LivingEntity resolveOwnerEntity(LevelAccessor world, Entity projectileOrOrb) {
         LivingEntity owner;
         LivingEntity owner2;
-        if (projectileOrOrb == null || !(world instanceof ServerLevel)) {
+        if (projectileOrOrb == null) {
+            return null;
+        }
+        if (projectileOrOrb instanceof Projectile projectile && projectile.getOwner() instanceof LivingEntity livingOwner) {
+            return livingOwner;
+        }
+        if (!(world instanceof ServerLevel)) {
             return null;
         }
         ServerLevel serverLevel = (ServerLevel)world;
         CompoundTag data = projectileOrOrb.getPersistentData();
-        String ownerUUID = data.getString(TAG_OWNER_UUID);
+        String ownerUUID = DomainAddonUtils.firstPresentOwnerUuid(data);
         if (!ownerUUID.isBlank() && (owner2 = DomainAddonUtils.resolveOwnerByUuid(serverLevel, ownerUUID)) != null) {
             return owner2;
         }
@@ -438,6 +490,21 @@ public class DomainAddonUtils {
             return owner;
         }
         return null;
+    }
+
+    private static String firstPresentOwnerUuid(CompoundTag data) {
+        if (data == null) {
+            return "";
+        }
+        String ownerUUID = data.getString(TAG_OWNER_UUID);
+        if (!ownerUUID.isBlank()) {
+            return ownerUUID;
+        }
+        ownerUUID = data.getString(TAG_OWNER_UUID_ALT_CAMEL);
+        if (!ownerUUID.isBlank()) {
+            return ownerUUID;
+        }
+        return data.getString(TAG_OWNER_UUID_ALT_LOWER);
     }
 
     /**
@@ -857,8 +924,8 @@ public class DomainAddonUtils {
             return false;
         }
         try {
-            // Some environments expose an obfuscated or remapped field under an unexpected name.
-            Field durationField = MobEffectInstance.class.getDeclaredField("effect");
+            // Preferred direct field name in standard mappings.
+            Field durationField = MobEffectInstance.class.getDeclaredField("duration");
             durationField.setAccessible(true);
             durationField.setInt(instance, newDuration);
             return true;

@@ -6,6 +6,10 @@ import net.mcreator.jujutsucraft.addon.DomainMasteryScreen;
 import net.mcreator.jujutsucraft.addon.AddonGameRules;
 import net.mcreator.jujutsucraft.addon.AddonGameRulesScreen;
 import net.mcreator.jujutsucraft.addon.ModNetworking;
+import net.mcreator.jujutsucraft.addon.combat.ComboState;
+import net.mcreator.jujutsucraft.addon.combat.MartialSkills;
+import net.mcreator.jujutsucraft.addon.ui.DodgeFeedback;
+import net.mcreator.jujutsucraft.addon.quest.QuestProgress;
 import net.mcreator.jujutsucraft.addon.SkillWheelScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
@@ -137,6 +141,47 @@ public final class ClientPacketHandler {
         applyBlackFlashFeedback(success, confirmedHit, false);
     }
 
+    public static void showDodgeFeedback(boolean perfectDodge) {
+        // Dodge flash/sound now lives in the standalone DodgeFeedback helper (the old DodgeHudOverlay was
+        // removed; dodge cooldown is shown via the Dodge_Cooldown_Line in the Combo_HUD instead).
+        if (perfectDodge) {
+            DodgeFeedback.onPerfectDodge();
+        } else {
+            DodgeFeedback.onDodge();
+        }
+    }
+
+    public static void showTechniqueTextBox(int entityId, String text, int kind, int durationTicks) {
+        TechniqueTextBoxClient.show(entityId, text, kind, durationTicks);
+    }
+
+    public static void showTechniqueTextBox(int entityId, String text, int kind, int durationTicks, int bgColor, int textColor) {
+        TechniqueTextBoxClient.show(entityId, text, kind, durationTicks, bgColor, textColor);
+    }
+
+    public static void showTechniqueTextBox(int entityId, String text, int kind, int durationTicks, int bgColor, int textColor, int priority) {
+        TechniqueTextBoxClient.show(entityId, text, kind, durationTicks, bgColor, textColor, priority);
+    }
+
+    public static void showTechniqueTextBox(int entityId, String text, int kind, int durationTicks, int bgColor, int textColor,
+                                            int priority, boolean shake) {
+        TechniqueTextBoxClient.show(entityId, text, kind, durationTicks, bgColor, textColor, priority, shake);
+    }
+
+    /** Client handler for the Beatdown_Clash HUD snapshot (drives the thin clash bar). */
+    public static void updateClashHud(int selfMash, int opponentMash, int remainingTicks, int windowTicks) {
+        ClientMartialCache.updateClash(selfMash, opponentMash, remainingTicks, windowTicks);
+    }
+
+    /** Client handler that hides the clash bar when the clash resolves/cancels. */
+    public static void clearClashHud() {
+        ClientMartialCache.clearClash();
+    }
+
+    public static void updateDomainLeashHud(boolean active, int remainingTicks, int maxTicks, int form) {
+        ClientDomainLeashCache.update(active, remainingTicks, maxTicks, form);
+    }
+
     private static void applyBlackFlashFeedback(boolean success, boolean confirmedHit, boolean pending) {
         long now = System.currentTimeMillis();
         int feedbackType = pending ? 0 : (success ? (confirmedHit ? 3 : 2) : 1);
@@ -209,6 +254,59 @@ public final class ClientPacketHandler {
         Minecraft.getInstance().setScreen((Screen)new DomainMasteryScreen());
     }
 
+    public static void openMartialTrainingScreen() {
+        Minecraft.getInstance().setScreen((Screen)new MartialTrainingScreen());
+    }
+
+    public static void openQuestScreen() {
+        Minecraft.getInstance().setScreen((Screen)new QuestScreen());
+    }
+
+    public static void syncMartialTraining(double xp, double xpRequired, int points, int bestCombo, int state,
+                                           int hitCount, int decayTimer, int comboWindow, int recoveryTimer,
+                                           int recoveryMax, int grabTicks, int grabMax, int beatdownHits,
+                                           int beatdownMax, int grabHand, int[] skillLevels,
+                                           List<QuestProgress.Progress> quests) {
+        int oldState = ClientMartialCache.state;
+        int nextState = Math.max(0, state);
+        ClientMartialCache.xp = Math.max(0.0, xp);
+        ClientMartialCache.xpRequired = Math.max(1.0, xpRequired);
+        ClientMartialCache.points = Math.max(0, points);
+        ClientMartialCache.bestCombo = Math.max(0, bestCombo);
+        ClientMartialCache.state = nextState;
+        ClientMartialCache.hitCount = Math.max(0, hitCount);
+        ClientMartialCache.decayTimer = Math.max(0, decayTimer);
+        ClientMartialCache.comboWindow = Math.max(1, comboWindow);
+        ClientMartialCache.recoveryTimer = Math.max(0, recoveryTimer);
+        ClientMartialCache.recoveryMax = Math.max(1, recoveryMax);
+        ClientMartialCache.grabTicks = Math.max(0, grabTicks);
+        ClientMartialCache.grabMax = Math.max(1, grabMax);
+        ClientMartialCache.beatdownHits = Math.max(0, beatdownHits);
+        ClientMartialCache.beatdownMax = Math.max(1, beatdownMax);
+        ClientMartialCache.grabHand = Math.max(0, Math.min(2, grabHand));
+        int count = MartialSkills.Skill.values().length;
+        ClientMartialCache.skillLevels = new int[count];
+        if (skillLevels != null) {
+            for (int i = 0; i < Math.min(count, skillLevels.length); i++) {
+                ClientMartialCache.skillLevels[i] = Math.max(0, Math.min(MartialSkills.MAX_LEVEL, skillLevels[i]));
+            }
+        }
+        long now = System.currentTimeMillis();
+        ClientMartialCache.quests = quests == null ? new java.util.ArrayList<>() : new java.util.ArrayList<>(quests);
+        if (ClientMartialCache.isSneakSuppressedState(nextState)) {
+            long duration = ClientMartialCache.isSneakSuppressedState(oldState) ? 350L : 700L;
+            ClientMartialCache.sneakSuppressUntilMs = Math.max(ClientMartialCache.sneakSuppressUntilMs, now + duration);
+        }
+        ClientMartialCache.lastSyncMs = now;
+    }
+
+    public static void suppressSneakFor(int durationMs) {
+        long now = System.currentTimeMillis();
+        ClientMartialCache.sneakSuppressUntilMs = Math.max(ClientMartialCache.sneakSuppressUntilMs,
+                now + Math.max(50, durationMs));
+        ClientMartialCache.lastSyncMs = now;
+    }
+
     public static void openAddonGameRulesScreen(List<AddonGameRules.RuleSnapshot> rules) {
         AddonGameRules.updateClientSyncedRules(rules);
         Minecraft mc = Minecraft.getInstance();
@@ -226,7 +324,6 @@ public final class ClientPacketHandler {
      * @param form form used by this method.
      * @param points points used by this method.
      * @param propLevels prop levels used by this method.
-     * @param negativeProperty property identifier involved in this operation.
      * @param negativeLevel level value used by this operation.
      * @param hasOpenBarrierAdvancement has open barrier advancement used by this method.
      */
@@ -261,6 +358,106 @@ public final class ClientPacketHandler {
                 ClientDomainClashCache.opponents.add(new ClientDomainClashCache.OpponentCacheEntry(
                         opponent.power(), opponent.form(), opponent.domainId(), opponent.name()));
             }
+        }
+    }
+
+    public static final class ClientMartialCache {
+        public static double xp = 0.0;
+        public static double xpRequired = 50.0;
+        public static int points = 0;
+        public static int bestCombo = 0;
+        public static int state = 0;
+        public static int hitCount = 0;
+        public static int decayTimer = 0;
+        public static int comboWindow = 15;
+        public static int recoveryTimer = 0;
+        public static int recoveryMax = 30;
+        public static int grabTicks = 0;
+        public static int grabMax = 60;
+        public static int beatdownHits = 0;
+        public static int beatdownMax = 1;
+        public static int grabHand = 0;
+        // Dodge cooldown holders surfaced by Spec1_Combat (martial-combat-feel). Until that spec wires
+        // the values into the sync payload, both default to 0 so Combo_HUD degrades safely: a
+        // dodgeCooldownMax of 0 makes HudVisibility.dodgeCooldownLineVisible(...) return false and the
+        // Dodge_Cooldown_Line is simply not drawn (no error, no stale line).
+        public static int dodgeCooldownRemaining = 0;
+        public static int dodgeCooldownMax = 0;
+        // Beatdown_Clash HUD state (pushed each tick to participants while a clash is active). The bar is
+        // hidden unless a fresh clash packet arrived recently (clashFresh()), so it auto-clears if the
+        // session ends without an explicit clear.
+        public static boolean clashActive = false;
+        public static int clashSelfMash = 0;
+        public static int clashOpponentMash = 0;
+        public static int clashRemainingTicks = 0;
+        public static int clashWindowTicks = 0;
+        public static long clashSyncMs = 0L;
+        public static int[] skillLevels = new int[MartialSkills.Skill.values().length];
+        public static java.util.List<QuestProgress.Progress> quests = new java.util.ArrayList<>();
+        public static long lastSyncMs = 0L;
+        public static long sneakSuppressUntilMs = 0L;
+
+        private ClientMartialCache() {
+        }
+
+        public static int skillLevel(int index) {
+            return index >= 0 && index < skillLevels.length ? skillLevels[index] : 0;
+        }
+
+        /**
+         * Safe entry point for Spec1_Combat to surface the latest dodge cooldown into the read-only cache.
+         * Values are clamped so a missing/negative payload degrades to "no cooldown line" rather than an
+         * invalid drain ratio. Until Spec1 calls this, both fields stay 0 (line hidden).
+         * @param remaining remaining dodge cooldown ticks.
+         * @param max total dodge cooldown ticks for the current cycle.
+         */
+        public static void updateDodgeCooldown(int remaining, int max) {
+            dodgeCooldownMax = Math.max(0, max);
+            dodgeCooldownRemaining = Math.max(0, Math.min(remaining, dodgeCooldownMax));
+        }
+
+        /** Surfaces the latest Beatdown_Clash mash tug-of-war for the local participant's HUD bar. */
+        public static void updateClash(int selfMash, int opponentMash, int remainingTicks, int windowTicks) {
+            clashActive = true;
+            clashSelfMash = Math.max(0, selfMash);
+            clashOpponentMash = Math.max(0, opponentMash);
+            clashRemainingTicks = Math.max(0, remainingTicks);
+            clashWindowTicks = Math.max(1, windowTicks);
+            clashSyncMs = System.currentTimeMillis();
+        }
+
+        /** Hides the clash bar (sent when a clash resolves or is cancelled). */
+        public static void clearClash() {
+            clashActive = false;
+            clashSelfMash = 0;
+            clashOpponentMash = 0;
+            clashRemainingTicks = 0;
+        }
+
+        /** True only while a clash is active and a fresh snapshot arrived in the last ~0.6s. */
+        public static boolean clashFresh() {
+            return clashActive && clashSyncMs > 0L && System.currentTimeMillis() - clashSyncMs <= 600L;
+        }
+
+        public static boolean isFresh(long maxAgeMs) {
+            return lastSyncMs > 0L && System.currentTimeMillis() - lastSyncMs <= maxAgeMs;
+        }
+
+        public static boolean shouldSuppressSneak() {
+            long now = System.currentTimeMillis();
+            if (now <= sneakSuppressUntilMs) {
+                return true;
+            }
+            return isFresh(1000L)
+                    && isSneakSuppressedState(state);
+        }
+
+        public static boolean isSneakSuppressedState(int state) {
+            return state == ComboState.GRAB_STARTUP.ordinal()
+                    || state == ComboState.GRAB_HOLD.ordinal()
+                    || state == ComboState.BEATDOWN.ordinal()
+                    || state == ComboState.BEATDOWN_FINISHER.ordinal()
+                    || state == ComboState.COUNTER_BEATDOWN.ordinal();
         }
     }
 
@@ -419,6 +616,47 @@ public final class ClientPacketHandler {
          * Creates a new client near death cd cache instance and initializes its addon state.
          */
         private ClientNearDeathCdCache() {
+        }
+    }
+
+    public static final class ClientDomainLeashCache {
+        public static boolean active = false;
+        public static int remainingTicks = 0;
+        public static int maxTicks = 60;
+        public static int form = 0;
+        public static long lastSyncMs = 0L;
+
+        private ClientDomainLeashCache() {
+        }
+
+        public static void update(boolean nextActive, int nextRemainingTicks, int nextMaxTicks, int nextForm) {
+            if (!nextActive || nextRemainingTicks <= 0) {
+                clear();
+                return;
+            }
+            maxTicks = Math.max(1, nextMaxTicks);
+            remainingTicks = Math.max(0, Math.min(nextRemainingTicks, maxTicks));
+            form = Math.max(0, Math.min(2, nextForm));
+            active = true;
+            lastSyncMs = System.currentTimeMillis();
+        }
+
+        public static void clear() {
+            active = false;
+            remainingTicks = 0;
+            lastSyncMs = System.currentTimeMillis();
+        }
+
+        public static boolean isFresh(long maxAgeMs) {
+            return active && lastSyncMs > 0L && System.currentTimeMillis() - lastSyncMs <= maxAgeMs;
+        }
+
+        public static int estimatedRemainingTicks() {
+            if (!active) {
+                return 0;
+            }
+            long elapsedTicks = Math.max(0L, (System.currentTimeMillis() - lastSyncMs) / 50L);
+            return Math.max(0, remainingTicks - (int)elapsedTicks);
         }
     }
 

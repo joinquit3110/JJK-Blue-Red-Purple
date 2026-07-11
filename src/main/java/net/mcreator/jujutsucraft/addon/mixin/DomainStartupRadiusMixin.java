@@ -1,6 +1,7 @@
 package net.mcreator.jujutsucraft.addon.mixin;
 
 import net.mcreator.jujutsucraft.addon.AddonGameRules;
+import net.mcreator.jujutsucraft.addon.DomainMasteryProperties;
 import net.mcreator.jujutsucraft.addon.util.DomainAddonUtils;
 import net.mcreator.jujutsucraft.network.JujutsucraftModVariables;
 import net.minecraft.nbt.CompoundTag;
@@ -47,6 +48,9 @@ public abstract class DomainStartupRadiusMixin {
             return;
         }
         Player player = (Player)entity;
+        if (!AddonGameRules.domainMasteryProperty(player, DomainMasteryProperties.RADIUS_BOOST)) {
+            return;
+        }
         CompoundTag nbt = player.getPersistentData();
         // Startup scaling only makes sense after the barrier mixin has already stored the original base radius in runtime NBT.
         if (!nbt.contains("jjkbrp_base_domain_radius")) {

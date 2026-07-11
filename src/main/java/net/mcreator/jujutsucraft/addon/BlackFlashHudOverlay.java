@@ -1,17 +1,24 @@
 package net.mcreator.jujutsucraft.addon;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.blaze3d.systems.RenderSystem;
 import java.util.Objects;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.client.resources.sounds.SoundInstance;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.RegisterGuiOverlaysEvent;
 import net.minecraftforge.client.event.RenderLevelStageEvent;
 import net.minecraftforge.client.gui.overlay.ForgeGui;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.registries.ForgeRegistries;
 import org.lwjgl.glfw.GLFW;
 
 @Mod.EventBusSubscriber(modid="jjkblueredpurple", value={Dist.CLIENT}, bus=Mod.EventBusSubscriber.Bus.MOD)
@@ -24,6 +31,18 @@ public class BlackFlashHudOverlay {
     private static final long RELEASE_ACK_TIMEOUT_MS = 3000L;
     private static final long FEEDBACK_DURATION_MS = 1450L;
     private static final long BLACK_FLASH_FEEDBACK_DURATION_MS = 3200L;
+    private static final int BLACK_FLASH_IMPACT_TEXTURE_WIDTH = 1672;
+    private static final int BLACK_FLASH_IMPACT_TEXTURE_HEIGHT = 941;
+    private static final int[] BLACK_FLASH_IMPACT_FRAME_DURATIONS_MS = new int[]{24, 30, 38, 52, 40, 30};
+    private static final int BLACK_FLASH_IMPACT_OVERSCAN_PX = 10;
+    private static final ResourceLocation[] BLACK_FLASH_IMPACT_FRAMES = new ResourceLocation[]{
+            new ResourceLocation("jjkblueredpurple", "textures/gui/blackflash_if_1.png"),
+            new ResourceLocation("jjkblueredpurple", "textures/gui/blackflash_if_2.png"),
+            new ResourceLocation("jjkblueredpurple", "textures/gui/blackflash_if_3.png"),
+            new ResourceLocation("jjkblueredpurple", "textures/gui/blackflash_if_4.png"),
+            new ResourceLocation("jjkblueredpurple", "textures/gui/blackflash_if_5.png"),
+            new ResourceLocation("jjkblueredpurple", "textures/gui/blackflash_if_6.png")
+    };
     private static int lastFeedbackNonce = 0;
     private static long localFeedbackStartMs = 0L;
     private static boolean localFeedbackSuccess = false;
@@ -34,6 +53,8 @@ public class BlackFlashHudOverlay {
     private static float lastRenderedNeedle = 0.0f;
     private static long lastRenderedNeedleMs = 0L;
     private static long lastRenderedNeedleNonce = 0L;
+    private static int lastImpactSoundNonce = 0;
+    private static int lastImpactSoundFrame = -1;
 
     @SubscribeEvent
     public static void registerOverlays(RegisterGuiOverlaysEvent event) {
@@ -44,6 +65,8 @@ public class BlackFlashHudOverlay {
         float bfPercent = ClientPacketHandler.ClientBlackFlashCache.bfPercent;
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.options.hideGui) return;
+        if (!AddonGameRules.clientEnabled(mc.level, AddonGameRules.BLACK_FLASH_ENABLED,
+                AddonGameRules.HUD_OVERLAYS_ENABLED, AddonGameRules.BLACK_FLASH_HUD_ENABLED)) return;
         int cx = screenWidth / 2;
         int cy = screenHeight / 2;
         boolean pendingRelease = ClientPacketHandler.ClientBlackFlashCache.awaitingReleaseAck;
@@ -64,7 +87,7 @@ public class BlackFlashHudOverlay {
     }
 
     public static void renderWorldBillboard(RenderLevelStageEvent event) {
-        // World-space BLACK FLASH billboard intentionally disabled: text is HUD-only again.
+        // Black Flash text now renders as a world-space bubble from the server-side proc path.
     }
 
     public static void clientTick() {
@@ -138,7 +161,16 @@ public class BlackFlashHudOverlay {
     }
 
     private static boolean isAnyUseInputDown(Minecraft mc) {
-        return rawMainSkillDown || BlackFlashHudOverlay.isJujutsuSkillUseKeyDown(mc) || BlackFlashHudOverlay.isKeyMappingPhysicallyDown(mc.options.keyUse, mc);
+        return rawMainSkillDown || BlackFlashHudOverlay.isJujutsuSkillUseKeyDown(mc);
+    }
+
+    /**
+     * Public view of "is the base-mod skill-use key (start-technique, default Z) currently held".
+     * Reused by the Beatdown_Clash mash detector so clash input matches the skill-use key (not attack).
+     */
+    public static boolean isSkillUseKeyDown(Minecraft mc) {
+        if (mc == null || mc.options == null) return false;
+        return BlackFlashHudOverlay.isAnyUseInputDown(mc);
     }
 
     private static boolean isJujutsuSkillUseKeyDown(Minecraft mc) {
@@ -317,33 +349,199 @@ public class BlackFlashHudOverlay {
             localFeedbackStartMs = ClientPacketHandler.ClientBlackFlashCache.feedbackStartMs;
             localFeedbackSuccess = ClientPacketHandler.ClientBlackFlashCache.feedbackSuccess;
             localFeedbackPending = ClientPacketHandler.ClientBlackFlashCache.feedbackPending;
+            lastImpactSoundNonce = nonce;
+            lastImpactSoundFrame = -1;
         }
         boolean confirmedHit = ClientPacketHandler.ClientBlackFlashCache.feedbackConfirmedHit;
         boolean blackFlash = localFeedbackSuccess && confirmedHit;
         long duration = blackFlash ? BLACK_FLASH_FEEDBACK_DURATION_MS : FEEDBACK_DURATION_MS;
         long age = System.currentTimeMillis() - localFeedbackStartMs;
         if (localFeedbackStartMs <= 0L || age < 0L || age > duration) return;
-        float t = (float)age / (float)duration;
-        float fade = clamp01(t < 0.18f ? t / 0.18f : 1.0f - (t - 0.18f) / 0.82f);
         if (blackFlash) {
-            String text = "\u9ED2\u9583 BLACK FLASH";
-            float flicker = getFeedbackFlicker(age, true);
-            int alpha = (int)(255.0f * fade * flicker);
-            if (alpha > 4) {
-                int w = font.width(text);
-                renderBlackFlashFeedbackText(graphics, font, text, cx - w / 2, cy - 42, alpha, age);
-            }
-            return;
+            renderBlackFlashImpactFrame(graphics, screenWidth, screenHeight, age);
         }
-        String text = localFeedbackPending || localFeedbackSuccess && !blackFlash ? "RELEASED" : "FAILED";
-        float flicker = getFeedbackFlicker(age, false);
-        int alpha = (int)(255.0f * fade * flicker);
-        if (alpha <= 4) return;
-        int w = font.width(text);
-        int baseX = cx - w / 2;
-        int baseY = blackFlash ? cy - 42 : cy - 34;
-        if (blackFlash) renderBlackFlashFeedbackText(graphics, font, text, baseX, baseY, alpha, age);
-        else renderCompactFeedbackText(graphics, font, text, baseX, baseY, alpha, localFeedbackPending ? 0x8FDFFF : (localFeedbackSuccess ? 0xFFD060 : 0xC8C8C8));
+        return;
+    }
+
+    private static void renderBlackFlashImpactFrame(GuiGraphics graphics, int screenWidth, int screenHeight, long age) {
+        long totalMs = blackFlashImpactTotalMs();
+        if (age < 0L || age >= totalMs) return;
+        int frame = blackFlashImpactFrameForAge(age);
+        playBlackFlashImpactSoundOnce(frame);
+        if (!blackFlashImpactFramesEnabled()) return;
+        float frameProgress = blackFlashImpactFrameProgress(age, frame);
+        float alpha = blackFlashImpactAlpha(frame, frameProgress);
+        alpha *= blackFlashImpactAlphaScale();
+        if (alpha <= 0.01f) return;
+
+        double scale = Math.max((double)screenWidth / (double)BLACK_FLASH_IMPACT_TEXTURE_WIDTH,
+                (double)screenHeight / (double)BLACK_FLASH_IMPACT_TEXTURE_HEIGHT);
+        int overscan = blackFlashImpactOverscanPixels();
+        int drawW = Math.max(screenWidth + overscan * 2,
+                (int)Math.ceil(BLACK_FLASH_IMPACT_TEXTURE_WIDTH * scale) + overscan * 2);
+        int drawH = Math.max(screenHeight + overscan * 2,
+                (int)Math.ceil(BLACK_FLASH_IMPACT_TEXTURE_HEIGHT * scale) + overscan * 2);
+        int drawX = (screenWidth - drawW) / 2;
+        int drawY = (screenHeight - drawH) / 2;
+        ResourceLocation texture = BLACK_FLASH_IMPACT_FRAMES[frame];
+
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        renderBlackFlashColorFlash(graphics, screenWidth, screenHeight, frame, frameProgress, alpha);
+        float blurAlpha = alpha * 0.12f * blackFlashImpactBlurScale();
+        if (blurAlpha > 0.01f) {
+            RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, blurAlpha);
+            graphics.blit(texture, drawX - 5, drawY - 5, drawW + 10, drawH + 10,
+                    0.0f, 0.0f, BLACK_FLASH_IMPACT_TEXTURE_WIDTH, BLACK_FLASH_IMPACT_TEXTURE_HEIGHT,
+                    BLACK_FLASH_IMPACT_TEXTURE_WIDTH, BLACK_FLASH_IMPACT_TEXTURE_HEIGHT);
+        }
+        RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, alpha * 0.72f);
+        graphics.blit(texture, drawX, drawY, drawW, drawH,
+                0.0f, 0.0f, BLACK_FLASH_IMPACT_TEXTURE_WIDTH, BLACK_FLASH_IMPACT_TEXTURE_HEIGHT,
+                BLACK_FLASH_IMPACT_TEXTURE_WIDTH, BLACK_FLASH_IMPACT_TEXTURE_HEIGHT);
+        renderBlackFlashColorFlash(graphics, screenWidth, screenHeight, frame, frameProgress, alpha * 0.55f);
+        RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
+        RenderSystem.disableBlend();
+    }
+
+    private static void renderBlackFlashColorFlash(GuiGraphics graphics, int screenWidth, int screenHeight, int frame, float progress, float alpha) {
+        float pulse = switch (frame) {
+            case 0 -> 0.46f * (1.0f - progress);
+            case 1 -> 0.22f + 0.18f * (float)Math.sin(progress * Math.PI);
+            case 2 -> 0.34f * (1.0f - Math.abs(progress - 0.5f) * 2.0f);
+            case 3 -> 0.28f * (1.0f - progress);
+            case 4 -> 0.18f * (1.0f - progress);
+            default -> 0.10f * (1.0f - progress);
+        };
+        pulse *= alpha;
+        if (pulse <= 0.01f) return;
+        int color = switch (frame % 4) {
+            case 0 -> 0xFFFFFFFF;
+            case 1 -> 0xFFFF1A1A;
+            case 2 -> 0xFF050000;
+            default -> 0xFFFFD6D6;
+        };
+        graphics.fill(0, 0, screenWidth, screenHeight, alphaColor(color, pulse));
+    }
+
+    private static long blackFlashImpactTotalMs() {
+        long total = 0L;
+        for (int duration : BLACK_FLASH_IMPACT_FRAME_DURATIONS_MS) total += scaledBlackFlashImpactDuration(duration);
+        return total;
+    }
+
+    private static int blackFlashImpactFrameForAge(long age) {
+        long cursor = 0L;
+        for (int i = 0; i < BLACK_FLASH_IMPACT_FRAME_DURATIONS_MS.length; i++) {
+            cursor += scaledBlackFlashImpactDuration(BLACK_FLASH_IMPACT_FRAME_DURATIONS_MS[i]);
+            if (age < cursor) return Math.min(i, BLACK_FLASH_IMPACT_FRAMES.length - 1);
+        }
+        return BLACK_FLASH_IMPACT_FRAMES.length - 1;
+    }
+
+    private static float blackFlashImpactFrameProgress(long age, int frame) {
+        long start = 0L;
+        for (int i = 0; i < frame && i < BLACK_FLASH_IMPACT_FRAME_DURATIONS_MS.length; i++) {
+            start += scaledBlackFlashImpactDuration(BLACK_FLASH_IMPACT_FRAME_DURATIONS_MS[i]);
+        }
+        int duration = scaledBlackFlashImpactDuration(BLACK_FLASH_IMPACT_FRAME_DURATIONS_MS[Math.min(frame, BLACK_FLASH_IMPACT_FRAME_DURATIONS_MS.length - 1)]);
+        return clamp01((float)(age - start) / (float)duration);
+    }
+
+    private static int scaledBlackFlashImpactDuration(int baseMs) {
+        int speedPercent = Math.max(1, clientIntRule(AddonGameRules.BLACK_FLASH_IMPACT_SPEED_PERCENT, 100));
+        return Math.max(1, Math.round((float)Math.max(1, baseMs) * 100.0f / (float)speedPercent));
+    }
+
+    private static float blackFlashImpactAlpha(int frame, float progress) {
+        return switch (frame) {
+            case 0 -> 0.50f + progress * 0.14f;
+            case 1 -> 0.66f;
+            case 2 -> 0.72f;
+            case 3 -> 0.78f;
+            case 4 -> 0.50f - progress * 0.16f;
+            default -> 0.28f * (1.0f - progress);
+        };
+    }
+
+    private static void playBlackFlashImpactSoundOnce(int frame) {
+        if (!blackFlashImpactSoundsEnabled()) return;
+        int nonce = ClientPacketHandler.ClientBlackFlashCache.feedbackNonce;
+        if (lastImpactSoundNonce != nonce) {
+            lastImpactSoundNonce = nonce;
+            lastImpactSoundFrame = -1;
+        }
+        if (frame <= lastImpactSoundFrame) return;
+        lastImpactSoundFrame = frame;
+        playBlackFlashImpactSound(frame);
+    }
+
+    private static void playBlackFlashImpactSound(int frame) {
+        switch (frame) {
+            case 0 -> {
+                playUiSound(SoundEvents.RESPAWN_ANCHOR_CHARGE, 0.32f, 0.58f);
+                playUiSound(resolveSound("jujutsucraft:electric_shock"), 0.28f, 1.38f);
+            }
+            case 1 -> playUiSound(resolveSound("jujutsucraft:electric_shock"), 0.38f, 1.16f);
+            case 2 -> {
+                playUiSound(SoundEvents.PLAYER_ATTACK_CRIT, 0.46f, 0.72f);
+                playUiSound(resolveSound("jujutsucraft:electric_shock"), 0.48f, 0.94f);
+            }
+            case 3 -> {
+                playUiSound(SoundEvents.GENERIC_EXPLODE, 1.16f, 0.52f);
+                playUiSound(SoundEvents.LIGHTNING_BOLT_IMPACT, 0.92f, 0.62f);
+                playUiSound(resolveSound("jujutsucraft:electric_shock"), 1.08f, 0.64f);
+            }
+            case 4 -> {
+                playUiSound(SoundEvents.GENERIC_EXPLODE, 0.34f, 0.76f);
+                playUiSound(resolveSound("jujutsucraft:electric_shock"), 0.46f, 0.82f);
+            }
+            default -> playUiSound(resolveSound("jujutsucraft:electric_shock"), 0.22f, 0.68f);
+        }
+    }
+
+    private static SoundEvent resolveSound(String soundId) {
+        SoundEvent sound = ForgeRegistries.SOUND_EVENTS.getValue(new ResourceLocation(soundId));
+        return sound != null ? sound : SoundEvents.LIGHTNING_BOLT_IMPACT;
+    }
+
+    private static void playUiSound(SoundEvent event, float volume, float pitch) {
+        volume *= blackFlashImpactSoundVolumeScale();
+        if (event == null || volume <= 0.0f) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.getSoundManager() == null) return;
+        mc.getSoundManager().play((SoundInstance)SimpleSoundInstance.forUI(event, volume, pitch));
+    }
+
+    private static boolean blackFlashImpactFramesEnabled() {
+        Minecraft mc = Minecraft.getInstance();
+        return mc != null && AddonGameRules.clientEnabled(mc.level, AddonGameRules.BLACK_FLASH_IMPACT_FRAMES_ENABLED);
+    }
+
+    private static boolean blackFlashImpactSoundsEnabled() {
+        Minecraft mc = Minecraft.getInstance();
+        return mc != null && AddonGameRules.clientEnabled(mc.level, AddonGameRules.BLACK_FLASH_IMPACT_SOUNDS_ENABLED);
+    }
+
+    private static float blackFlashImpactAlphaScale() {
+        return Math.min(2.0f, Math.max(0.0f, clientIntRule(AddonGameRules.BLACK_FLASH_IMPACT_ALPHA_PERCENT, 100) / 100.0f));
+    }
+
+    private static float blackFlashImpactSoundVolumeScale() {
+        return Math.min(2.0f, Math.max(0.0f, clientIntRule(AddonGameRules.BLACK_FLASH_IMPACT_SOUND_VOLUME_PERCENT, 100) / 100.0f));
+    }
+
+    private static float blackFlashImpactBlurScale() {
+        return Math.min(2.0f, Math.max(0.0f, clientIntRule(AddonGameRules.BLACK_FLASH_IMPACT_BLUR_PERCENT, 100) / 100.0f));
+    }
+
+    private static int blackFlashImpactOverscanPixels() {
+        return Math.max(0, Math.min(96, clientIntRule(AddonGameRules.BLACK_FLASH_IMPACT_OVERSCAN_PIXELS, BLACK_FLASH_IMPACT_OVERSCAN_PX)));
+    }
+
+    private static int clientIntRule(net.minecraft.world.level.GameRules.Key<net.minecraft.world.level.GameRules.IntegerValue> rule, int fallback) {
+        Minecraft mc = Minecraft.getInstance();
+        return AddonGameRules.clientIntValue(mc == null ? null : mc.level, rule, fallback);
     }
 
     private static void renderBlackFlashFeedbackText(GuiGraphics graphics, Font font, String text, int x, int y, int alpha, long age) {

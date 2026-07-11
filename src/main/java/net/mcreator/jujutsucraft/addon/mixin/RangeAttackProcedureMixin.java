@@ -6,7 +6,17 @@ import net.minecraft.advancements.Advancement;
 import net.minecraft.advancements.AdvancementProgress;
 import net.mcreator.jujutsucraft.addon.AddonGameRules;
 import net.mcreator.jujutsucraft.addon.BlueRedPurpleNukeMod;
+import net.mcreator.jujutsucraft.addon.DomainMasteryProperties;
+import net.mcreator.jujutsucraft.addon.combat.ComboConstants;
+import net.mcreator.jujutsucraft.addon.combat.ComboHandler;
+import net.mcreator.jujutsucraft.addon.combat.DodgeSystem;
+import net.mcreator.jujutsucraft.addon.combat.GuardSystem;
+import net.mcreator.jujutsucraft.addon.combat.NpcCombatBrain;
+import net.mcreator.jujutsucraft.addon.limb.JjcNpcLimbAllowlist;
 import net.mcreator.jujutsucraft.addon.util.DomainAddonUtils;
+import net.mcreator.jujutsucraft.addon.yuta.YutaCopyStore;
+import net.mcreator.jujutsucraft.addon.tenshadows.TenShadowsAttackFallback;
+import net.mcreator.jujutsucraft.addon.tenshadows.ability.toad.ToadCombatController;
 import net.mcreator.jujutsucraft.entity.BlueEntity;
 import net.mcreator.jujutsucraft.entity.PurpleEntity;
 import net.mcreator.jujutsucraft.entity.RedEntity;
@@ -14,7 +24,9 @@ import net.mcreator.jujutsucraft.init.JujutsucraftModMobEffects;
 import net.mcreator.jujutsucraft.init.JujutsucraftModParticleTypes;
 import net.mcreator.jujutsucraft.network.JujutsucraftModVariables;
 import net.mcreator.jujutsucraft.procedures.CanSeeSukunaSlashProcedure;
+import net.mcreator.jujutsucraft.procedures.EffectProcedure;
 import net.mcreator.jujutsucraft.procedures.LogicAttackProcedure;
+import net.mcreator.jujutsucraft.procedures.LogicBetrayalProcedure;
 import net.mcreator.jujutsucraft.procedures.RangeAttackProcedure;
 import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
@@ -113,6 +125,10 @@ public class RangeAttackProcedureMixin {
         if (entity == null) {
             return;
         }
+        if (entity instanceof LivingEntity && ComboHandler.isBeatdownVictim(entity)) {
+            ci.cancel();
+            return;
+        }
         if (!AddonGameRules.addonEnabled(world)) {
             return;
         }
@@ -159,11 +175,11 @@ public class RangeAttackProcedureMixin {
             if (data.contains("Damage")) {
                 data.putDouble("Damage", data.getDouble("Damage") * surehitMul);
             }
-            if (entity instanceof Player) {
+            if (entity instanceof Player && !domainStateData.getBoolean(YutaCopyStore.KEY_DOMAIN_SUREHIT_NO_CE_CHARGE)) {
                 Player p = (Player)entity;
                 double finalCeMul = ceMul;
                 p.getCapability(JujutsucraftModVariables.PLAYER_VARIABLES_CAPABILITY).ifPresent(vars -> {
-                    vars.PlayerCursePowerChange -= 10.0 * (finalCeMul - 1.0);
+                    vars.PlayerCursePowerChange -= 2.5 * (finalCeMul - 1.0);
                     vars.syncPlayerVariables((Entity)p);
                 });
             }
@@ -227,7 +243,6 @@ public class RangeAttackProcedureMixin {
         }
     }
 
-
     // ===== RETURN INJECTION =====
     /**
      * Runs after `RangeAttackProcedure.execute()` returns to restore temporary state, detect Black Flash procs from Zone duration changes, increment addon counters, and apply the short proc cooldown.
@@ -285,6 +300,9 @@ public class RangeAttackProcedureMixin {
             int forcedPreDur = data.getInt(KEY_BF_FORCED_PRE_ZONE_DUR);
             // A normal proc is a fresh jump into the near-6000 Zone duration band. A forced timed hit can also be confirmed when the owner was already in Zone and OG refreshed/kept the high duration band.
             boolean bl = bfJustProcced = dur >= 5990 && (dur > lastDur || forcedWindow && dur >= Math.max(5990, forcedPreDur - 2));
+            if (procSource instanceof ServerPlayer procPlayer && !BlueRedPurpleNukeMod.canUseBlackFlash(procPlayer)) {
+                bfJustProcced = false;
+            }
             if (bfJustProcced) {
                 ServerPlayer guaranteeOwner = forcedOwner != null ? forcedOwner : RangeAttackProcedureMixin.jjkblueredpurple$resolveGuaranteedBlackFlashOwner(world, entity, data);
                 CompoundTag counterData = procSource.getPersistentData();
@@ -292,12 +310,15 @@ public class RangeAttackProcedureMixin {
                 int newTotalHits = totalHits + 1;
                 // Successful procs permanently increase the tracked Black Flash hit counter used by other addon systems.
                 counterData.putInt("addon_bf_total_hits", newTotalHits);
+                ComboHandler.applyBlackFlashComboMultiplier(world, procSource);
                 ServerPlayer progressPlayer = forcedOwner != null ? forcedOwner : (le instanceof ServerPlayer ? (ServerPlayer)le : null);
                 RangeAttackProcedureMixin.jjkblueredpurple$notifyBlackFlashProgress(progressPlayer, newTotalHits);
                 int ndCd = counterData.getInt("jjkbrp_near_death_cd");
                 if (ndCd > 0 && AddonGameRules.nearDeath(procSource)) {
                     counterData.putInt("jjkbrp_near_death_cd", Math.max(0, ndCd - 600));
                 }
+                LivingEntity impactVictim = BlueRedPurpleNukeMod.findBlackFlashImpactVictim(world, new Vec3(x, y, z), procSource, 4.5);
+                BlueRedPurpleNukeMod.applyBlackFlashGlow(procSource, impactVictim);
                 // Apply the short ranged Black Flash cooldown only to random/addon-boosted procs. Timed guaranteed Black Flash must ignore this cooldown.
                 if (guaranteeOwner == null) {
                     counterData.putInt(KEY_BF_CD, 60);
@@ -314,8 +335,8 @@ public class RangeAttackProcedureMixin {
             data.remove(KEY_BF_FORCED_OWNER_UUID);
             data.remove(KEY_BF_FORCED_PRE_ZONE_DUR);
         }
+        ComboHandler.confirmPendingRangeProbeIfNeeded(world, entity);
     }
-
 
     // ===== RUNTIME RADIUS SUPPORT =====
     /**
@@ -336,6 +357,9 @@ public class RangeAttackProcedureMixin {
             radiusSource = living = (LivingEntity)entity;
         }
         if (radiusSource == null || !DomainAddonUtils.hasActiveDomainExpansion(radiusSource)) {
+            return;
+        }
+        if (!AddonGameRules.domainMasteryProperty(radiusSource, DomainMasteryProperties.RADIUS_BOOST)) {
             return;
         }
         CompoundTag radiusNbt = radiusSource.getPersistentData();
@@ -361,7 +385,6 @@ public class RangeAttackProcedureMixin {
             // empty catch block
         }
     }
-
 
     // ===== DOMAIN STATE HELPERS =====
     /**
@@ -469,7 +492,8 @@ public class RangeAttackProcedureMixin {
         }
         world.sendParticles((ParticleOptions)ParticleTypes.CRIT, xPos, yPos, zPos, count, sizeWidth, sizeHeight, sizeWidth, 0.5);
         if (target.isAlive() && Math.random() < 0.5) {
-            ParticleOptions blood = target.getPersistentData().getBoolean("CursedSpirit")
+            boolean curseBlood = target instanceof LivingEntity livingTarget && JjcNpcLimbAllowlist.isCurseLike(livingTarget);
+            ParticleOptions blood = curseBlood
                     ? (ParticleOptions)JujutsucraftModParticleTypes.PARTICLE_BLOOD_PURPLE.get()
                     : (ParticleOptions)JujutsucraftModParticleTypes.PARTICLE_BLOOD_RED.get();
             world.sendParticles(blood, xPos, yPos, zPos, 1, 0.2, 0.2, 0.2, 0.25);
@@ -566,12 +590,166 @@ public class RangeAttackProcedureMixin {
         return RangeAttackProcedureMixin.jjkblueredpurple$applyRedirectedRangeDamage(target, source, amount, world, entity, true);
     }
 
+    @Redirect(method={"execute"}, at=@At(value="INVOKE", target="Lnet/mcreator/jujutsucraft/procedures/LogicAttackProcedure;execute(Lnet/minecraft/world/level/LevelAccessor;Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/entity/Entity;)Z"), remap=false)
+    private static boolean jjkbrp$filterTenShadowsFallbackAttackTargets(LevelAccessor world, Entity attacker,
+            Entity target) {
+        return TenShadowsAttackFallback.allowsDamage(attacker, target)
+                && LogicAttackProcedure.execute(world, attacker, target);
+    }
+
+    @Redirect(method={"execute"}, at=@At(value="INVOKE", target="Lnet/mcreator/jujutsucraft/procedures/LogicBetrayalProcedure;execute(Lnet/minecraft/world/level/LevelAccessor;Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/entity/Entity;)Z"), remap=false)
+    private static boolean jjkbrp$filterTenShadowsFallbackBetrayalTargets(LevelAccessor world, Entity attacker,
+            Entity target) {
+        return TenShadowsAttackFallback.allowsDamage(attacker, target)
+                && LogicBetrayalProcedure.execute(world, attacker, target);
+    }
+
+    @Redirect(method={"execute"}, at=@At(value="INVOKE", target="Lnet/mcreator/jujutsucraft/procedures/EffectProcedure;execute(Lnet/minecraft/world/level/LevelAccessor;DDDLnet/minecraft/world/entity/Entity;Lnet/minecraft/world/entity/Entity;)V"), remap=false)
+    private static void jjkbrp$suppressOriginalPhysicalEffectDuringMartialLock(LevelAccessor world, double x, double y,
+            double z, Entity entity, Entity entityiterator) {
+        if (GuardSystem.isDeflectHolding(entity)) {
+            return;
+        }
+        if (GuardSystem.isDeflectSafeHit(entity, entityiterator)) {
+            return;
+        }
+        if (ComboHandler.shouldSuppressOriginalPhysicalKnockback(entity, entityiterator)) {
+            return;
+        }
+        EffectProcedure.execute(world, x, y, z, entity, entityiterator);
+    }
+
+    @Redirect(method={"execute"}, at=@At(value="INVOKE", target="Lnet/minecraft/world/entity/Entity;m_20256_(Lnet/minecraft/world/phys/Vec3;)V"), remap=false)
+    private static void jjkbrp$suppressOriginalPhysicalKnockbackDuringMartialLock(Entity target, Vec3 movement,
+            LevelAccessor world, double x, double y, double z, Entity entity) {
+        if (GuardSystem.isDeflectHolding(entity)) {
+            target.setDeltaMovement(Vec3.ZERO);
+            target.hasImpulse = true;
+            target.hurtMarked = true;
+            return;
+        }
+        if (GuardSystem.isDeflectSafeHit(entity, target)) {
+            target.setDeltaMovement(Vec3.ZERO);
+            target.hasImpulse = true;
+            target.hurtMarked = true;
+            return;
+        }
+        if (ComboHandler.shouldSuppressOriginalPhysicalKnockback(entity, target)) {
+            target.setDeltaMovement(Vec3.ZERO);
+            target.hasImpulse = true;
+            target.hurtMarked = true;
+            return;
+        }
+        if (movement.lengthSqr() > 1.0E-6D && target instanceof LivingEntity living) {
+            ToadCombatController.breakTrapForVictim(living);
+        }
+        target.setDeltaMovement(movement);
+    }
+
     /**
      * Applies per-target Red cooldown gating at the actual hurt call site so OG crouch Red can continue running world/block logic every tick while entities only take the first valid hit inside the cooldown window.
      */
     @Unique
     private static boolean jjkblueredpurple$applyRedirectedRangeDamage(Entity target, DamageSource source, float amount, LevelAccessor world, Entity attacker, boolean commitCooldown) {
-        return target.hurt(source, amount);
+        if (!TenShadowsAttackFallback.allowsDamage(attacker, target)) {
+            return false;
+        }
+        float finalAmount = amount;
+        if (target instanceof LivingEntity victim && GuardSystem.tryDeflectIncomingSkill(victim, attacker)) {
+            return false;
+        }
+        if (GuardSystem.isDeflectHolding(attacker)
+                || GuardSystem.isHeldDeflectDamage(source)
+                || GuardSystem.isDeflectSafeHit(attacker, target)
+                || GuardSystem.isDeflectSafeHit(source.getDirectEntity(), target)
+                || GuardSystem.isDeflectSafeHit(source.getEntity(), target)) {
+            return false;
+        }
+        // martialPhysical is kept ONLY to route the combo-confirm callbacks below
+        // (onRangeAttackConnected / rememberRangeAttackProbeHit). The addon
+        // MartialSkills.damageDealtMultiplier is intentionally NOT applied to this physical/melee hit:
+        // the OG DamageFixProcedure Strength/Zone layer is the single retained amplifier on the physical
+        // path, so the two amplifier layers never stack for one swing (BUG 2 fix, Req 2.3). Non-physical
+        // techniques (RED/BLUE/PURPLE etc.) never enter this branch, so their damage path is unchanged
+        // (Req 3.4).
+        LivingEntity comboAttacker = ComboHandler.resolvePhysicalComboAttacker(world, attacker);
+        boolean martialPhysical = comboAttacker != null;
+        if (target instanceof ServerPlayer creativeTarget
+                && creativeTarget.isCreative()
+                && RangeAttackProcedureMixin.jjkblueredpurple$handleSyntheticPerfectDefense(creativeTarget, source)) {
+            return !GuardSystem.isHeldDeflectDamage(source);
+        }
+        boolean hit = target.hurt(source, finalAmount);
+        if (hit && commitCooldown && target instanceof LivingEntity) {
+            RangeAttackProcedureMixin.jjkbrp$emitYutaSureHitShrineHitVfx(world, attacker, target);
+        }
+        if (!hit && target instanceof LivingEntity victim
+                && RangeAttackProcedureMixin.jjkblueredpurple$handleSyntheticPerfectDefense(victim, source)) {
+            return !GuardSystem.isHeldDeflectDamage(source);
+        }
+        boolean syntheticMartialHit = !hit && martialPhysical && commitCooldown && target instanceof LivingEntity;
+        if ((hit || syntheticMartialHit) && target instanceof LivingEntity && comboAttacker != null) {
+            if (commitCooldown) {
+                ComboHandler.onRangeAttackConnected(world, attacker, target, finalAmount);
+            } else if (martialPhysical) {
+                ComboHandler.rememberRangeAttackProbeHit(world, comboAttacker, target, finalAmount);
+            }
+        }
+        return hit || syntheticMartialHit;
+    }
+
+    @Unique
+    private static void jjkbrp$emitYutaSureHitShrineHitVfx(LevelAccessor world, Entity caster, Entity target) {
+        if (!(world instanceof ServerLevel serverLevel) || caster == null || target == null) {
+            return;
+        }
+        if (!AddonGameRules.yutaSureHitShrineVfx(caster)) {
+            return;
+        }
+        CompoundTag data = caster.getPersistentData();
+        if (!data.getBoolean(YutaCopyStore.KEY_DOMAIN_SUREHIT_BRIDGE_ACTIVE)
+                || Math.round(data.getDouble(YutaCopyStore.KEY_DOMAIN_SUREHIT_BRIDGE_TECHNIQUE)) != 1L
+                || serverLevel.getServer() == null) {
+            return;
+        }
+        double xPos = target.getX();
+        double yPos = target.getY() + target.getBbHeight() * 0.5;
+        double zPos = target.getZ();
+        double sizeWidth = target.getBbWidth() * 0.3;
+        double sizeHeight = target.getBbHeight() * 0.3;
+        int count = (int)Math.max(1L, Math.round((sizeHeight + sizeWidth) * 1.5));
+        String command = "particle jujutsucraft:particle_slash " + xPos + " " + yPos + " " + zPos + " "
+                + sizeWidth + " " + sizeHeight + " " + sizeWidth + " 0 " + count + " force";
+        serverLevel.getServer().getCommands().performPrefixedCommand(
+                new CommandSourceStack(CommandSource.NULL, new Vec3(xPos, yPos, zPos), Vec2.ZERO, serverLevel,
+                        4, "", Component.literal(""), serverLevel.getServer(), null).withSuppressedOutput(),
+                command);
+    }
+
+    @Unique
+    private static boolean jjkblueredpurple$handleSyntheticPerfectDefense(LivingEntity victim, DamageSource source) {
+        if (victim == null || source == null || victim.level().isClientSide()) {
+            return false;
+        }
+        if (GuardSystem.wasPerfectDefenseHandledThisTick(victim)) {
+            return true;
+        }
+        NpcCombatBrain.sanitizeNpcDodgeIframe(victim);
+        if (DodgeSystem.hasActiveDodgeIframe(victim)) {
+            if (victim instanceof ServerPlayer player) {
+                DodgeSystem.emitPerfectDodgeFeedback(player);
+            }
+            GuardSystem.markPerfectDefenseHandled(victim);
+            GuardSystem.applyPerfectDodgeParry(victim, source.getEntity(), source.getDirectEntity());
+            return true;
+        }
+        GuardSystem.GuardOutcome earlyGuard = GuardSystem.handleEarlyPerfectGuard(victim, source);
+        if (earlyGuard == GuardSystem.GuardOutcome.PERFECT_BLOCK
+                || earlyGuard == GuardSystem.GuardOutcome.PARRY) {
+            GuardSystem.markPerfectDefenseHandled(victim);
+        }
+        return earlyGuard == GuardSystem.GuardOutcome.PERFECT_BLOCK
+                || earlyGuard == GuardSystem.GuardOutcome.PARRY;
     }
 
     /**
@@ -796,8 +974,8 @@ public class RangeAttackProcedureMixin {
         int milestone = (int)Math.floor((double)currentHits * 100.0 / (double)Math.max(1, threshold));
         String bar = RangeAttackProcedureMixin.jjkblueredpurple$progressBar(currentHits, threshold, 24);
         String title = "\u00a74\u26a1 \u00a70Black \u00a7cFlash";
-        String msg = milestone >= 90 ? title + " \u00a7c" + currentHits + "\u00a70/\u00a7c" + threshold + " \u00a70[" + bar + "\u00a70] \u00a7f— \u00a7a" + remaining + " more!"
-                : (milestone >= 75 ? title + " \u00a7c" + currentHits + "\u00a70/\u00a7c" + threshold + " \u00a70[" + bar + "\u00a70] \u00a7f— \u00a7eAlmost there!"
+        String msg = milestone >= 90 ? title + " \u00a7c" + currentHits + "\u00a70/\u00a7c" + threshold + " \u00a70[" + bar + "\u00a70] \u00a7f- \u00a7a" + remaining + " more!"
+                : (milestone >= 75 ? title + " \u00a7c" + currentHits + "\u00a70/\u00a7c" + threshold + " \u00a70[" + bar + "\u00a70] \u00a7f- \u00a7eAlmost there!"
                 : title + " \u00a7c" + currentHits + "\u00a70/\u00a7c" + threshold + " \u00a70[" + bar + "\u00a70]");
         player.displayClientMessage((Component)Component.literal((String)msg), false);
     }
@@ -821,7 +999,6 @@ public class RangeAttackProcedureMixin {
     }
 
     /**
-     * Resolves the current player's Black Flash mastery threshold, including Yuji's reduced requirement.
      * @param player player instance involved in this operation.
      * @return 50 for Yuji, otherwise 100.
      */

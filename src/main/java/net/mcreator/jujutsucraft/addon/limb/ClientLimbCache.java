@@ -24,6 +24,18 @@ public final class ClientLimbCache {
      * @param regenProgress per-limb regeneration progress map received from the server
      */
     public static void update(int entityId, Map<LimbType, LimbState> states, Map<LimbType, Float> regenProgress) {
+        // Detect REVERSING -> finished transitions so freshly regrown limbs get a bare-skin delay.
+        EntityLimbSnapshot previous = CACHE.get(entityId);
+        for (LimbType type : LimbType.values()) {
+            LimbState oldState = previous != null ? previous.getState(type) : LimbState.INTACT;
+            LimbState newState = states != null ? states.getOrDefault((Object)type, LimbState.INTACT) : LimbState.INTACT;
+            if (oldState == LimbState.REVERSING && newState == LimbState.INTACT) {
+                LimbRegrowthClientState.markCompleted(entityId, type);
+            } else if (newState == LimbState.SEVERED || newState == LimbState.REVERSING) {
+                // A limb that is lost or still regrowing should not retain a stale bare-skin window.
+                LimbRegrowthClientState.clearCompleted(entityId, type);
+            }
+        }
         if (isIntactSnapshot(states, regenProgress)) {
             CACHE.remove(entityId);
             return;
@@ -61,6 +73,7 @@ public final class ClientLimbCache {
      */
     public static void remove(int entityId) {
         CACHE.remove(entityId);
+        LimbRegrowthClientState.remove(entityId);
     }
 
     /**
@@ -68,6 +81,7 @@ public final class ClientLimbCache {
      */
     public static void clear() {
         CACHE.clear();
+        LimbRegrowthClientState.clear();
     }
 
     /**

@@ -9,6 +9,13 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
 import net.mcreator.jujutsucraft.addon.ClientPacketHandler;
+import net.mcreator.jujutsucraft.addon.combat.ComboConstants;
+import net.mcreator.jujutsucraft.addon.combat.BeatdownClashSystem;
+import net.mcreator.jujutsucraft.addon.combat.ComboHandler;
+import net.mcreator.jujutsucraft.addon.combat.ComboState;
+import net.mcreator.jujutsucraft.addon.combat.DodgeSystem;
+import net.mcreator.jujutsucraft.addon.combat.MartialSkills;
+import net.mcreator.jujutsucraft.addon.combat.MartialTransientState;
 import net.mcreator.jujutsucraft.addon.DomainMasteryCapabilityProvider;
 import net.mcreator.jujutsucraft.addon.DomainMasteryData;
 import net.mcreator.jujutsucraft.addon.DomainMasteryProperties;
@@ -18,9 +25,10 @@ import net.mcreator.jujutsucraft.addon.limb.NearDeathPacket;
 import net.mcreator.jujutsucraft.addon.limb.RCTLevel3Handler;
 import net.mcreator.jujutsucraft.addon.logic.DustOverlayFormat;
 import net.mcreator.jujutsucraft.addon.logic.FugaCooldownClear;
-import net.mcreator.jujutsucraft.addon.logic.FugaDustLogic;
+import net.mcreator.jujutsucraft.addon.tenshadows.TenShadowsSelectionUi;
 import net.mcreator.jujutsucraft.addon.util.DomainAddonUtils;
 import net.mcreator.jujutsucraft.addon.yuta.YutaCopyStore;
+import net.mcreator.jujutsucraft.addon.yuta.RikaStorageVisualPacket;
 import net.mcreator.jujutsucraft.addon.util.DomainCostUtils;
 import net.mcreator.jujutsucraft.init.JujutsucraftModItems;
 import net.mcreator.jujutsucraft.init.JujutsucraftModMobEffects;
@@ -28,9 +36,12 @@ import net.mcreator.jujutsucraft.network.JujutsucraftModVariables;
 import net.mcreator.jujutsucraft.procedures.ChangeTechniqueTestProcedure;
 import net.mcreator.jujutsucraft.procedures.KeyChangeTechniqueOnKeyPressedProcedure;
 import net.minecraft.ChatFormatting;
+import net.mcreator.jujutsucraft.addon.quest.QuestProgress;
+import net.mcreator.jujutsucraft.addon.quest.QuestStorage;
 import net.minecraft.advancements.Advancement;
 import net.minecraft.advancements.AdvancementProgress;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -65,6 +76,17 @@ public class ModNetworking {
     // Monotonically increasing discriminator assigned as packet types are registered.
     private static int packetId = 0;
     private static final int MAX_WHEEL_PAGE_SIZE = 10;
+    public static final int TECHNIQUE_NAME_TEXTBOX_TICKS = 34;
+    public static final int TECHNIQUE_CHANT_TEXTBOX_TICKS = 44;
+    public static final int BLACK_FLASH_TEXTBOX_TICKS = 34;
+    public static final int BLACK_FLASH_PROTECTION_TICKS = 40;
+    public static final int BLACK_FLASH_COMPLETION_TEXTBOX_TICKS = 70;
+    public static final int BLACK_FLASH_COMPLETION_PROTECTION_TICKS = 80;
+    private static final int TEXTBOX_PRIORITY_NORMAL = 10;
+    private static final int TEXTBOX_PRIORITY_CHANT = 10;
+    private static final int TEXTBOX_PRIORITY_BLACK_FLASH = 20;
+    private static final int TEXTBOX_PRIORITY_BLACK_FLASH_COMPLETION = 30;
+    private static final int GAME_RULE_DESCRIPTION_UTF_MAX = 1024;
     public static final int YUTA_COPY_ENTRY_BASE = 10000;
     public static final int YUTA_SUREHIT_ENTRY_BASE = 2000000;
     public static final int YUTA_SUREHIT_CLEAR_ENTRY_ID = -2000000;
@@ -79,21 +101,66 @@ public class ModNetworking {
         CHANNEL.registerMessage(packetId++, BlackFlashReleasePacket.class, BlackFlashReleasePacket::encode, BlackFlashReleasePacket::decode, BlackFlashReleasePacket::handle, Optional.of(NetworkDirection.PLAY_TO_SERVER));
         CHANNEL.registerMessage(packetId++, BlackFlashFeedbackPacket.class, BlackFlashFeedbackPacket::encode, BlackFlashFeedbackPacket::decode, BlackFlashFeedbackPacket::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         CHANNEL.registerMessage(packetId++, GojoShiftTapPacket.class, GojoShiftTapPacket::encode, GojoShiftTapPacket::decode, GojoShiftTapPacket::handle, Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(packetId++, DodgeInputPacket.class, DodgeInputPacket::encode, DodgeInputPacket::decode, DodgeInputPacket::handle, Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(packetId++, ClashMashPacket.class, ClashMashPacket::encode, ClashMashPacket::decode, ClashMashPacket::handle, Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(packetId++, DodgeFeedbackPacket.class, DodgeFeedbackPacket::encode, DodgeFeedbackPacket::decode, DodgeFeedbackPacket::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(packetId++, SneakSuppressPacket.class, SneakSuppressPacket::encode, SneakSuppressPacket::decode, SneakSuppressPacket::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(packetId++, BeatdownClashHudPacket.class, BeatdownClashHudPacket::encode, BeatdownClashHudPacket::decode, BeatdownClashHudPacket::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         CHANNEL.registerMessage(packetId++, SelectSpiritPacket.class, SelectSpiritPacket::encode, SelectSpiritPacket::decode, SelectSpiritPacket::handle, Optional.of(NetworkDirection.PLAY_TO_SERVER));
         CHANNEL.registerMessage(packetId++, SelectYutaCopyPacket.class, SelectYutaCopyPacket::encode, SelectYutaCopyPacket::decode, SelectYutaCopyPacket::handle, Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(packetId++, RemoveYutaCopyPacket.class, RemoveYutaCopyPacket::encode, RemoveYutaCopyPacket::decode, RemoveYutaCopyPacket::handle, Optional.of(NetworkDirection.PLAY_TO_SERVER));
         CHANNEL.registerMessage(packetId++, LimbSyncPacket.class, LimbSyncPacket::encode, LimbSyncPacket::decode, LimbSyncPacket::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         CHANNEL.registerMessage(packetId++, NearDeathPacket.class, NearDeathPacket::encode, NearDeathPacket::decode, NearDeathPacket::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         CHANNEL.registerMessage(packetId++, NearDeathCdSyncPacket.class, NearDeathCdSyncPacket::encode, NearDeathCdSyncPacket::decode, NearDeathCdSyncPacket::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(packetId++, RctAwakeningCutscenePacket.class, RctAwakeningCutscenePacket::encode, RctAwakeningCutscenePacket::decode, RctAwakeningCutscenePacket::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         CHANNEL.registerMessage(packetId++, DomainPropertyPacket.class, DomainPropertyPacket::encode, DomainPropertyPacket::decode, DomainPropertyPacket::handle, Optional.of(NetworkDirection.PLAY_TO_SERVER));
         CHANNEL.registerMessage(packetId++, DomainMasteryOpenPacket.class, DomainMasteryOpenPacket::encode, DomainMasteryOpenPacket::decode, DomainMasteryOpenPacket::handle, Optional.of(NetworkDirection.PLAY_TO_SERVER));
         CHANNEL.registerMessage(packetId++, DomainMasteryOpenScreenPacket.class, DomainMasteryOpenScreenPacket::encode, DomainMasteryOpenScreenPacket::decode, DomainMasteryOpenScreenPacket::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         CHANNEL.registerMessage(packetId++, DomainMasterySyncPacket.class, DomainMasterySyncPacket::encode, DomainMasterySyncPacket::decode, DomainMasterySyncPacket::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(packetId++, DomainLeashHudPacket.class, DomainLeashHudPacket::encode, DomainLeashHudPacket::decode, DomainLeashHudPacket::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(packetId++, MartialTrainingOpenPacket.class, MartialTrainingOpenPacket::encode, MartialTrainingOpenPacket::decode, MartialTrainingOpenPacket::handle, Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(packetId++, MartialTrainingOpenScreenPacket.class, MartialTrainingOpenScreenPacket::encode, MartialTrainingOpenScreenPacket::decode, MartialTrainingOpenScreenPacket::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(packetId++, MartialTrainingSyncPacket.class, MartialTrainingSyncPacket::encode, MartialTrainingSyncPacket::decode, MartialTrainingSyncPacket::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(packetId++, MartialTrainingSkillPacket.class, MartialTrainingSkillPacket::encode, MartialTrainingSkillPacket::decode, MartialTrainingSkillPacket::handle, Optional.of(NetworkDirection.PLAY_TO_SERVER));
         CHANNEL.registerMessage(packetId++, GojoTeleportGhostPacket.class, GojoTeleportGhostPacket::encode, GojoTeleportGhostPacket::decode, GojoTeleportGhostPacket::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(packetId++, TechniqueTextBoxPacket.class, TechniqueTextBoxPacket::encode, TechniqueTextBoxPacket::decode, TechniqueTextBoxPacket::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         CHANNEL.registerMessage(packetId++, DomainClashHudSnapshotPacket.class, DomainClashHudSnapshotPacket::encode, DomainClashHudSnapshotPacket::decode, DomainClashHudSnapshotPacket::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         CHANNEL.registerMessage(packetId++, RequestAddonGameRulesPacket.class, RequestAddonGameRulesPacket::encode, RequestAddonGameRulesPacket::decode, RequestAddonGameRulesPacket::handle, Optional.of(NetworkDirection.PLAY_TO_SERVER));
         CHANNEL.registerMessage(packetId++, OpenAddonGameRulesPacket.class, OpenAddonGameRulesPacket::encode, OpenAddonGameRulesPacket::decode, OpenAddonGameRulesPacket::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         CHANNEL.registerMessage(packetId++, SyncAddonGameRulesPacket.class, SyncAddonGameRulesPacket::encode, SyncAddonGameRulesPacket::decode, SyncAddonGameRulesPacket::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         CHANNEL.registerMessage(packetId++, SetAddonGameRulePacket.class, SetAddonGameRulePacket::encode, SetAddonGameRulePacket::decode, SetAddonGameRulePacket::handle, Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(packetId++, PiercingBloodFovPacket.class, PiercingBloodFovPacket::encode, PiercingBloodFovPacket::decode, PiercingBloodFovPacket::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(packetId++, RikaStorageVisualPacket.class, RikaStorageVisualPacket::encode, RikaStorageVisualPacket::decode, RikaStorageVisualPacket::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(packetId++, net.mcreator.jujutsucraft.addon.tenshadows.net.TenShadowsInputPacket.class,
+                net.mcreator.jujutsucraft.addon.tenshadows.net.TenShadowsInputPacket::encode,
+                net.mcreator.jujutsucraft.addon.tenshadows.net.TenShadowsInputPacket::decode,
+                net.mcreator.jujutsucraft.addon.tenshadows.net.TenShadowsInputPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(packetId++, net.mcreator.jujutsucraft.addon.tenshadows.net.TenShadowsCommandPacket.class,
+                net.mcreator.jujutsucraft.addon.tenshadows.net.TenShadowsCommandPacket::encode,
+                net.mcreator.jujutsucraft.addon.tenshadows.net.TenShadowsCommandPacket::decode,
+                net.mcreator.jujutsucraft.addon.tenshadows.net.TenShadowsCommandPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(packetId++, net.mcreator.jujutsucraft.addon.tenshadows.net.TenShadowsSyncPacket.class,
+                net.mcreator.jujutsucraft.addon.tenshadows.net.TenShadowsSyncPacket::encode,
+                net.mcreator.jujutsucraft.addon.tenshadows.net.TenShadowsSyncPacket::decode,
+                net.mcreator.jujutsucraft.addon.tenshadows.net.TenShadowsSyncPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(packetId++, net.mcreator.jujutsucraft.addon.tenshadows.net.ToadJumpChargePacket.class,
+                net.mcreator.jujutsucraft.addon.tenshadows.net.ToadJumpChargePacket::encode,
+                net.mcreator.jujutsucraft.addon.tenshadows.net.ToadJumpChargePacket::decode,
+                net.mcreator.jujutsucraft.addon.tenshadows.net.ToadJumpChargePacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(packetId++, net.mcreator.jujutsucraft.addon.tenshadows.net.ToadHopAnimationPacket.class,
+                net.mcreator.jujutsucraft.addon.tenshadows.net.ToadHopAnimationPacket::encode,
+                net.mcreator.jujutsucraft.addon.tenshadows.net.ToadHopAnimationPacket::decode,
+                net.mcreator.jujutsucraft.addon.tenshadows.net.ToadHopAnimationPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(packetId++, net.mcreator.jujutsucraft.addon.tenshadows.net.ToadHeadAttackPacket.class,
+                net.mcreator.jujutsucraft.addon.tenshadows.net.ToadHeadAttackPacket::encode,
+                net.mcreator.jujutsucraft.addon.tenshadows.net.ToadHeadAttackPacket::decode,
+                net.mcreator.jujutsucraft.addon.tenshadows.net.ToadHeadAttackPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
     }
 
     // ===== TECHNIQUE SELECTION HELPERS =====
@@ -160,7 +227,7 @@ public class ModNetworking {
         double storedDust = ownerData.getDouble("dust_amount");
         CompoundTag projectileData = flameArrow.getPersistentData();
         double existingCnt6 = projectileData.getDouble("cnt6");
-        projectileData.putDouble("cnt6", FugaDustLogic.resolveTransferDust(storedDust, existingCnt6));
+        projectileData.putDouble("cnt6", Math.max(DustOverlayFormat.clampDust(storedDust), existingCnt6));
         projectileData.putBoolean("jjkbrp_sukuna_fuga_dust_applied", true);
         ownerData.remove("jjkbrp_sukuna_fuga_dust_locked_full");
         ownerData.remove("jjkbrp_sukuna_incomplete_fuga_used");
@@ -288,7 +355,8 @@ public class ModNetworking {
      * @return the resolved combat cooldown ticks.
      */
     public static int getCombatCooldownTicks(ServerPlayer player) {
-        return player.hasEffect((MobEffect)JujutsucraftModMobEffects.COOLDOWN_TIME_COMBAT.get()) ? player.getEffect((MobEffect)JujutsucraftModMobEffects.COOLDOWN_TIME_COMBAT.get()).getDuration() : 0;
+        int effectTicks = player.hasEffect((MobEffect)JujutsucraftModMobEffects.COOLDOWN_TIME_COMBAT.get()) ? player.getEffect((MobEffect)JujutsucraftModMobEffects.COOLDOWN_TIME_COMBAT.get()).getDuration() : 0;
+        return Math.max(effectTicks, ComboHandler.beatdownPhysicalCooldownTicks(player));
     }
 
     /**
@@ -479,14 +547,134 @@ public class ModNetworking {
         CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), (Object)new CooldownSyncPacket(techRemaining, techMax, combatRemaining, combatMax));
     }
 
+    public static void openMartialTraining(ServerPlayer player) {
+        if (player == null) {
+            return;
+        }
+        if (!AddonGameRules.enabled(player, AddonGameRules.COMBAT_TRAINING_ENABLED)) {
+            player.displayClientMessage(Component.literal("Martial Training is disabled by addon gamerules."), true);
+            return;
+        }
+        sendMartialSync(player);
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), (Object)new MartialTrainingOpenScreenPacket());
+    }
+
+    public static void sendMartialSync(ServerPlayer player) {
+        if (player == null) {
+            return;
+        }
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), (Object)new MartialTrainingSyncPacket(player));
+    }
+
+    public static void sendSneakSuppress(ServerPlayer player, int durationMs) {
+        if (player == null) {
+            return;
+        }
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), (Object)new SneakSuppressPacket(durationMs));
+    }
+
     public static void sendGojoTeleportGhost(ServerPlayer player, double x, double y, double z, float yaw, int lifetime) {
         if (player == null) {
             return;
         }
         CHANNEL.send(PacketDistributor.TRACKING_ENTITY_AND_SELF.with(() -> player), (Object)new GojoTeleportGhostPacket(x, y, z, yaw, lifetime));
     }
+
+    public static void showTechniqueNameTextBox(Entity entity, String displayName) {
+        showTechniqueNameTextBox(entity, displayName, 0xFFFFFFFF, 0xFF090909);
+    }
+
+    public static void showTechniqueNameTextBox(Entity entity, String displayName, int bgColor, int textColor) {
+        showTechniqueNameTextBox(entity, displayName, bgColor, textColor, false);
+    }
+
+    public static void showTechniqueNameTextBox(Entity entity, String displayName, int bgColor, int textColor, boolean shake) {
+        if (entity == null || displayName == null || displayName.isBlank() || !AddonGameRules.techniqueChantBubbles(entity) || isBlackFlashTextBoxProtected(entity)) {
+            return;
+        }
+        int safeBgColor = 0xFF000000 | (bgColor & 0x00FFFFFF);
+        int safeTextColor = contrastTextColor(safeBgColor, textColor);
+        CHANNEL.send(PacketDistributor.TRACKING_ENTITY_AND_SELF.with(() -> entity),
+                (Object)new TechniqueTextBoxPacket(entity.getId(), displayName, 0, TECHNIQUE_NAME_TEXTBOX_TICKS, safeBgColor, safeTextColor, TEXTBOX_PRIORITY_NORMAL, shake));
+    }
+
+    private static int contrastTextColor(int bgColor, int requestedTextColor) {
+        int r = (bgColor >>> 16) & 0xFF;
+        int g = (bgColor >>> 8) & 0xFF;
+        int b = bgColor & 0xFF;
+        int luminance = (r * 299 + g * 587 + b * 114) / 1000;
+        int requestedRgb = requestedTextColor & 0x00FFFFFF;
+        if (luminance >= 185 && requestedRgb >= 0xEEEEEE) {
+            return 0xFF090909;
+        }
+        if (luminance <= 45 && requestedRgb <= 0x111111) {
+            return 0xFFFFFFFF;
+        }
+        return 0xFF000000 | requestedRgb;
+    }
+
+    public static void showTechniqueChantTextBox(Entity entity, String translationKey) {
+        showTechniqueChantTextBox(entity, translationKey, 0xFFFFFFFF, 0xFF090909);
+    }
+
+    public static void showTechniqueChantTextBox(Entity entity, String translationKey, int bgColor, int textColor) {
+        if (entity == null || translationKey == null || translationKey.isBlank() || !AddonGameRules.techniqueChantBubbles(entity) || isBlackFlashTextBoxProtected(entity)) {
+            return;
+        }
+        CHANNEL.send(PacketDistributor.TRACKING_ENTITY_AND_SELF.with(() -> entity),
+                (Object)new TechniqueTextBoxPacket(entity.getId(), translationKey, 1, TECHNIQUE_CHANT_TEXTBOX_TICKS, bgColor, textColor, TEXTBOX_PRIORITY_CHANT));
+    }
+
+    public static void protectTechniqueTextBox(Entity entity, int durationTicks) {
+        if (entity == null || !AddonGameRules.techniqueChantBubbles(entity)) {
+            return;
+        }
+        entity.getPersistentData().putLong("jjkbrp_textbox_protected_until", entity.level().getGameTime() + Math.max(1, durationTicks));
+    }
+
+    public static void clearTechniqueTextBox(Entity entity) {
+        if (entity == null) {
+            return;
+        }
+        entity.getPersistentData().remove("jjkbrp_textbox_protected_until");
+        entity.getPersistentData().remove("jjkbrp_bf_textbox_protected_until");
+        CHANNEL.send(PacketDistributor.TRACKING_ENTITY_AND_SELF.with(() -> entity),
+                (Object)new TechniqueTextBoxPacket(entity.getId(), "", 0, 1, 0xFFFFFFFF, 0xFF090909, TEXTBOX_PRIORITY_NORMAL));
+    }
+
+    public static void showBlackFlashTextBox(Entity entity, String text) {
+        if (entity == null || text == null || text.isBlank() || !AddonGameRules.blackFlashHud(entity.level())) {
+            return;
+        }
+        entity.getPersistentData().putLong("jjkbrp_bf_textbox_protected_until", entity.level().getGameTime() + BLACK_FLASH_PROTECTION_TICKS);
+        entity.getPersistentData().putLong("jjkbrp_textbox_protected_until", entity.level().getGameTime() + BLACK_FLASH_PROTECTION_TICKS);
+        CHANNEL.send(PacketDistributor.TRACKING_ENTITY_AND_SELF.with(() -> entity),
+                (Object)new TechniqueTextBoxPacket(entity.getId(), text, 0, BLACK_FLASH_TEXTBOX_TICKS, 0xFFD71920, 0xFFFFFFFF, TEXTBOX_PRIORITY_BLACK_FLASH));
+    }
+
+    public static void showBlackFlashCompletionTextBox(Entity entity) {
+        if (entity == null || !AddonGameRules.blackFlashHud(entity.level())) {
+            return;
+        }
+        entity.getPersistentData().putLong("jjkbrp_bf_textbox_protected_until", entity.level().getGameTime() + BLACK_FLASH_COMPLETION_PROTECTION_TICKS);
+        entity.getPersistentData().putLong("jjkbrp_textbox_protected_until", entity.level().getGameTime() + BLACK_FLASH_COMPLETION_PROTECTION_TICKS);
+        CHANNEL.send(PacketDistributor.TRACKING_ENTITY_AND_SELF.with(() -> entity),
+                (Object)new TechniqueTextBoxPacket(entity.getId(), "BLESSED BY THE BLACK SPARKS", 0, BLACK_FLASH_COMPLETION_TEXTBOX_TICKS, 0xFF8B5CF6, 0xFFFFFFFF, TEXTBOX_PRIORITY_BLACK_FLASH_COMPLETION));
+    }
+
+    private static boolean isBlackFlashTextBoxProtected(Entity entity) {
+        if (entity == null) {
+            return false;
+        }
+        long until = entity.getPersistentData().getLong("jjkbrp_bf_textbox_protected_until");
+        return until > 0L && entity.level().getGameTime() <= until;
+    }
  
     // ===== WHEEL DISPLAY HELPERS =====
+    public static int techniqueTextBoxColor(String displayName, boolean passive, boolean physical, double selectId) {
+        return 0xFF000000 | (ModNetworking.computeTechniqueColor(displayName, passive, physical, selectId) & 0x00FFFFFF);
+    }
+
     private static int computeTechniqueColor(String displayName, boolean passive, boolean physical, double selectId) {
         String n = displayName == null ? "" : displayName.toLowerCase(Locale.ROOT);
         String string = n;
@@ -501,9 +689,6 @@ public class ModNetworking {
         }
         if (n.contains("electric") || n.contains("lightning") || n.contains("thunder") || n.contains("kirin")) {
             return 16436245;
-        }
-        if (n.contains("shadow") || n.contains("shikigami") || n.contains("dog") || n.contains("serpent") || n.contains("rabbit") || n.contains("deer") || n.contains("ox") || n.contains("tiger") || n.contains("mahoraga")) {
-            return 2278750;
         }
         if (n.contains("soul") || n.contains("idle transfiguration") || n.contains("mahito")) {
             return 1357990;
@@ -612,6 +797,10 @@ public class ModNetworking {
     }
 
     // ===== PER-SKILL COOLDOWN LOOKUPS =====
+    public static int getPerSkillCooldownTicksForEntry(ServerPlayer player, int charId, int selectId) {
+        return ModNetworking.getPerSkillCooldownTicks(player, charId, selectId);
+    }
+
     private static int getPerSkillCooldownTicks(ServerPlayer player, int charId, int selectId) {
         String acerycdEffectId = ModNetworking.getAcerycdExtensionCooldownEffectId(selectId);
         if (acerycdEffectId != null) {
@@ -805,7 +994,6 @@ public class ModNetworking {
     }
 
     /**
-     * Rejects property mutation packets whenever gameplay state says mastery editing should be locked.
      * @param player player instance involved in this operation.
      * @param operation operation used by this method.
      * @return true when reject locked domain mastery mutation succeeds; otherwise false.
@@ -855,7 +1043,6 @@ public class ModNetworking {
 
     /**
      * Performs domain prop label for this addon component.
-     * @param prop property identifier involved in this operation.
      * @return the resulting domain prop label value.
      */
     private static String domainPropLabel(DomainMasteryProperties prop) {
@@ -877,6 +1064,11 @@ public class ModNetworking {
         PlayerSelectionSnapshot baseline = ModNetworking.snapshot(baseVars);
         ArrayList<WheelTechniqueEntry> entries = new ArrayList<WheelTechniqueEntry>();
         ArrayList<Double> seenIds = new ArrayList<Double>();
+        boolean yutaCopiedRuntimeCooldown = charId == 5
+            && YutaCopyStore.isActiveYuta(player)
+            && YutaCopyStore.hasCopiedRuntimeCooldownWindow(player);
+        boolean yutaRikaSeparateCooldown = yutaCopiedRuntimeCooldown
+            && ModNetworking.getPerSkillCooldownTicks(player, charId, YutaCopyStore.YUTA_RIKA_SELECT_ID) >= 0;
         // Probe every vanilla select id slot so the wheel can discover the actual techniques exposed by the current character without maintaining a second hard-coded list.
         for (int i = 0; i <= 21; ++i) {
             String displayName;
@@ -893,12 +1085,17 @@ public class ModNetworking {
             int perSkill = ModNetworking.getPerSkillCooldownTicks(player, charId, sid);
             if (perSkill >= 0) {
                 cdRemaining = perSkill;
+            } else if (yutaRikaSeparateCooldown) {
+                cdRemaining = 0;
             } else if (after.PhysicalAttack && sid <= 2) {
                 cdRemaining = ModNetworking.getCombatCooldownTicks(player);
             } else {
                 cdRemaining = after.PhysicalAttack ? ModNetworking.getCombatCooldownTicks(player) : ModNetworking.getTechniqueCooldownTicks(player);
             }
-            if (cdRemaining <= 0 && sid > 2 && !after.PhysicalAttack && player.hasEffect((MobEffect)JujutsucraftModMobEffects.UNSTABLE.get())) {
+            if (yutaRikaSeparateCooldown && sid == YutaCopyStore.YUTA_RIKA_SELECT_ID) {
+                cdRemaining = Math.max(cdRemaining, YutaCopyStore.copiedRuntimeCooldownRemainingTicks(player));
+            }
+            if (!yutaRikaSeparateCooldown && cdRemaining <= 0 && sid > 2 && !after.PhysicalAttack && player.hasEffect((MobEffect)JujutsucraftModMobEffects.UNSTABLE.get())) {
                 cdRemaining = player.getEffect((MobEffect)JujutsucraftModMobEffects.UNSTABLE.get()).getDuration();
             }
             if (ModNetworking.isSpecialIncompleteFugaOverride(player, charId, sid)) {
@@ -911,11 +1108,34 @@ public class ModNetworking {
                 if (cdRemaining > storedMax) {
                     storedMax = cdRemaining;
                 }
+                if (yutaCopiedRuntimeCooldown && sid == YutaCopyStore.YUTA_RIKA_SELECT_ID) {
+                    storedMax = Math.max(storedMax, YutaCopyStore.copiedRuntimeCooldownMaxTicks(player));
+                }
                 player.getPersistentData().putInt(maxKey, storedMax);
                 cdMax = storedMax;
             }
+            if (charId == 6) {
+                net.mcreator.jujutsucraft.addon.tenshadows.TenShadowsCooldownDisplay.Snapshot tenCooldown =
+                        net.mcreator.jujutsucraft.addon.tenshadows.TenShadowsCooldownDisplay
+                                .serverSnapshot(player, sid);
+                if (tenCooldown.remainingTicks() > cdRemaining) {
+                    cdRemaining = tenCooldown.remainingTicks();
+                    cdMax = tenCooldown.maximumTicks();
+                } else if (tenCooldown.remainingTicks() > 0 && tenCooldown.remainingTicks() == cdRemaining) {
+                    cdMax = Math.max(cdMax, tenCooldown.maximumTicks());
+                }
+            }
             double entryFinalCost = after.PlayerSelectCurseTechniqueCost;
             double entryBaseCost = after.PlayerSelectCurseTechniqueCostOrgin;
+            if (charId == 6) {
+                TenShadowsSelectionUi.Selection variant =
+                        TenShadowsSelectionUi.resolveVariantSelection(player, sid, displayName);
+                if (variant != null) {
+                    displayName = variant.name();
+                    entryFinalCost = variant.finalCost();
+                    entryBaseCost = variant.rawCost();
+                }
+            }
             int domainForm = -1;
             double domainMultiplier = 0.0;
             // Domain techniques are displayed with their effective form-adjusted costs instead of the raw base value shown by the original selection state.
@@ -1061,7 +1281,7 @@ public class ModNetworking {
     }
 
     // Returns the wheel color for a Yuta copy record. Cancel-state entries (active Ten Shadows copy toggle)
-    // use an orange accent so the "Cancel: …" label is visually distinct, otherwise the color is derived
+    // use an orange accent so the "Cancel: " label is visually distinct, otherwise the color is derived
     // from the underlying technique name via the existing computeTechniqueColor heuristics.
     private static int copyEntryColor(CompoundTag rec, boolean cancelState) {
         if (cancelState) {
@@ -1098,12 +1318,12 @@ public class ModNetworking {
     private static List<List<WheelTechniqueEntry>> buildYutaCopyPages(ServerPlayer player, int charId) {
         ArrayList<List<WheelTechniqueEntry>> pages = new ArrayList<List<WheelTechniqueEntry>>();
         YutaCopyStore.cleanupVanillaPlayerCopy(player);
-        YutaCopyStore.clearSureHit(player);
         List<WheelTechniqueEntry> baseEntries = ModNetworking.buildWheelEntries(player, charId);
         ModNetworking.removeLoudspeakerEntriesForActiveYuta(player, charId, baseEntries);
         ModNetworking.addPaged(pages, baseEntries);
         List<CompoundTag> validRecords = YutaCopyStore.validRecords(player);
         ArrayList<WheelTechniqueEntry> copyEntries = new ArrayList<WheelTechniqueEntry>();
+        ArrayList<WheelTechniqueEntry> sureHitEntries = new ArrayList<WheelTechniqueEntry>();
         for (int recordIndex = 0; recordIndex < validRecords.size(); ++recordIndex) {
             CompoundTag rec = validRecords.get(recordIndex);
             double entryId = (double)stableYutaCopyEntryId(rec.getString("recordUuid"));
@@ -1128,8 +1348,16 @@ public class ModNetworking {
             }
             int entryColor = ModNetworking.copyEntryColor(rec, cancelState);
             copyEntries.add(new WheelTechniqueEntry(entryId, "Rika: " + label + suffix, cost, cooldownMax, entryColor, false, false, -1, 0.0D, cooldownRemaining, cooldownMax));
+            if (YutaCopyStore.isValidSureHitRecord(rec)) {
+                String sureHitLabel = "Surehit : " + YutaCopyStore.techniqueName(rec.getDouble("techniqueId"));
+                sureHitEntries.add(new WheelTechniqueEntry((double)stableYutaSureHitEntryId(rec.getString("recordUuid")), sureHitLabel, 0.0D, 0.0D, entryColor, false, false, -1, 0.0D, 0, 0));
+            }
         }
         ModNetworking.addPaged(pages, copyEntries);
+        if (!sureHitEntries.isEmpty() || !player.getPersistentData().getString(YutaCopyStore.KEY_SUREHIT_RECORD).isBlank()) {
+            sureHitEntries.add(new WheelTechniqueEntry((double)YUTA_SUREHIT_CLEAR_ENTRY_ID, "Surehit : None", 0.0D, 0.0D, 0x94A3B8, false, false, -1, 0.0D, 0, 0));
+            ModNetworking.addPaged(pages, sureHitEntries);
+        }
         return pages;
     }
 
@@ -1138,12 +1366,22 @@ public class ModNetworking {
         return YUTA_COPY_ENTRY_BASE + (hash % (YUTA_SUREHIT_ENTRY_BASE - YUTA_COPY_ENTRY_BASE - 1));
     }
 
+    private static int stableYutaSureHitEntryId(String recordUuid) {
+        int hash = recordUuid == null ? 0 : (recordUuid.hashCode() & 0x7fffffff);
+        return YUTA_SUREHIT_ENTRY_BASE + (hash % 100000000);
+    }
+
     // ===== CLIENT SYNC SENDERS =====
     public static void sendBlackFlashSync(ServerPlayer player) {
         if (player == null) {
             return;
         }
         if (!AddonGameRules.blackFlashHud(player.level())) {
+            long serverNowTick = player.serverLevel().getGameTime();
+            CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), (Object)new BlackFlashSyncPacket(0.0F, false, false, 0L, 1.0F, 0.0F, 0.0F, 0L, 0, 0, serverNowTick, Math.max(0, player.latency)));
+            return;
+        }
+        if (!BlueRedPurpleNukeMod.canUseBlackFlash(player)) {
             long serverNowTick = player.serverLevel().getGameTime();
             CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), (Object)new BlackFlashSyncPacket(0.0F, false, false, 0L, 1.0F, 0.0F, 0.0F, 0L, 0, 0, serverNowTick, Math.max(0, player.latency)));
             return;
@@ -1184,6 +1422,16 @@ public class ModNetworking {
         CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), (Object)new NearDeathCdSyncPacket(cd, 6000, rctL3));
     }
 
+    public static void syncDomainLeashHud(ServerPlayer player, boolean active, int remainingTicks, int maxTicks, int form) {
+        if (player == null) {
+            return;
+        }
+        int safeMax = Math.max(1, maxTicks);
+        int safeRemaining = Math.max(0, Math.min(remainingTicks, safeMax));
+        int safeForm = Math.max(0, Math.min(2, form));
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), (Object)new DomainLeashHudPacket(active && safeRemaining > 0, safeRemaining, safeMax, safeForm));
+    }
+
     /**
      * Pushes the current domain mastery capability snapshot to the specified client after applying open-barrier unlock state.
      * @param player player instance involved in this operation.
@@ -1196,7 +1444,9 @@ public class ModNetworking {
         boolean hasOpenAdvancement = ModNetworking.hasOpenBarrierAdvancement(player);
         data.setOpenBarrierAdvancementUnlocked(hasOpenAdvancement);
         data.setBlackFlashMasteryUnlocked(ModNetworking.hasBlackFlashMastery(player));
-        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), (Object)new DomainMasterySyncPacket(data, hasOpenAdvancement));
+        boolean shrineUser = DomainAddonUtils.passesCleaveCovenantShrineGate(player);
+        boolean cleaveCovenantEnabled = AddonGameRules.domainMasteryCleaveCovenant(player);
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), (Object)new DomainMasterySyncPacket(data, hasOpenAdvancement, shrineUser, cleaveCovenantEnabled));
     }
 
     /**
@@ -1261,7 +1511,13 @@ public class ModNetworking {
                 if (ModNetworking.isTechniqueLocked(player, charId, pkt.selectId)) {
                     return;
                 }
+                boolean keepYutaCopySelection = charId == 5
+                    && YutaCopyStore.hasSelectedCopy(player)
+                    && YutaCopyStore.isRikaCopyAnchorSelect(pkt.selectId);
                 ModNetworking.applyOriginalTechniqueSelection(player, pkt.selectId);
+                if (!keepYutaCopySelection || !YutaCopyStore.isRikaCopyAnchorSelected(player)) {
+                    YutaCopyStore.clearSelection(player);
+                }
                 YutaCopyStore.cleanupVanillaPlayerCopy(player);
             });
             ctx.setPacketHandled(true);
@@ -1333,6 +1589,14 @@ public class ModNetworking {
                     ModNetworking.removeLoudspeakerEntriesForActiveYuta(player, charId, entries);
                     ArrayList<List<WheelTechniqueEntry>> singlePage = new ArrayList<List<WheelTechniqueEntry>>();
                     ModNetworking.addPaged(singlePage, entries);
+                    if (charId == 6 && net.mcreator.jujutsucraft.addon.tenshadows.TenShadowsRules.enabled(
+                            player, net.mcreator.jujutsucraft.addon.tenshadows.TenShadowsRules.BEHAVIOR)) {
+                        List<WheelTechniqueEntry> behaviorPage =
+                                net.mcreator.jujutsucraft.addon.tenshadows.TenShadowsWheel.page(player);
+                        if (!behaviorPage.isEmpty()) {
+                            singlePage.add(behaviorPage);
+                        }
+                    }
                     CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), (Object)new OpenWheelPacket(singlePage, currentSelect));
                 }
             });
@@ -1561,6 +1825,69 @@ public class ModNetworking {
     }
 
     /**
+     * Server-bound packet sent when the client detects a dodge input (double-tap movement key).
+     * Carries the encoded movement direction mask and the client-side timestamp so the server can
+     * validate and execute the dodge. The server is the source of truth: {@link DodgeSystem#tryDodgeFromInput}
+     * re-validates the request via {@code canDodge} before performing the dodge, and emits the dodge
+     * feedback (particles/sound) server-side inside {@code applyDodge}.
+     */
+    public static class DodgeInputPacket {
+        // Encoded movement direction bitmask describing which directional inputs were active.
+        private final int moveMask;
+        // Client-side timestamp captured when the dodge input was detected.
+        private final long clientTimestamp;
+
+        public DodgeInputPacket(int moveMask, long clientTimestamp) {
+            this.moveMask = moveMask;
+            this.clientTimestamp = clientTimestamp;
+        }
+
+        public static void encode(DodgeInputPacket pkt, FriendlyByteBuf buf) {
+            buf.writeInt(pkt.moveMask);
+            buf.writeLong(pkt.clientTimestamp);
+        }
+
+        public static DodgeInputPacket decode(FriendlyByteBuf buf) {
+            return new DodgeInputPacket(buf.readInt(), buf.readLong());
+        }
+
+        public static void handle(DodgeInputPacket pkt, Supplier<NetworkEvent.Context> ctxSupplier) {
+            NetworkEvent.Context ctx = ctxSupplier.get();
+            ctx.enqueueWork(() -> {
+                ServerPlayer player = ctx.getSender();
+                if (player == null) {
+                    return;
+                }
+                DodgeSystem.tryDodgeFromInput(player, pkt.moveMask, pkt.clientTimestamp);
+            });
+            ctx.setPacketHandled(true);
+        }
+    }
+
+    public static class ClashMashPacket {
+        public ClashMashPacket() {
+        }
+
+        public static void encode(ClashMashPacket pkt, FriendlyByteBuf buf) {
+        }
+
+        public static ClashMashPacket decode(FriendlyByteBuf buf) {
+            return new ClashMashPacket();
+        }
+
+        public static void handle(ClashMashPacket pkt, Supplier<NetworkEvent.Context> ctxSupplier) {
+            NetworkEvent.Context ctx = ctxSupplier.get();
+            ctx.enqueueWork(() -> {
+                ServerPlayer player = ctx.getSender();
+                if (player != null) {
+                    BeatdownClashSystem.recordMash(player, player.serverLevel().getGameTime());
+                }
+            });
+            ctx.setPacketHandled(true);
+        }
+    }
+
+    /**
      * Server-bound packet used when the skill wheel selects a stored cursed spirit instead of a normal technique.
      */
     public static class SelectSpiritPacket {
@@ -1663,7 +1990,13 @@ public class ModNetworking {
                     return;
                 }
                 if (entryId >= YUTA_SUREHIT_ENTRY_BASE) {
-                    YutaCopyStore.clearSureHit(player);
+                    for (CompoundTag candidate : validRecords) {
+                        if (stableYutaSureHitEntryId(candidate.getString("recordUuid")) == entryId) {
+                            YutaCopyStore.setSureHit(player, candidate.getString("recordUuid"));
+                            return;
+                        }
+                    }
+                    player.displayClientMessage(Component.literal("\u00a7e[Rika] Selected sure-hit is no longer valid."), true);
                     return;
                 }
                 if (entryId >= YUTA_COPY_ENTRY_BASE && entryId < YUTA_SUREHIT_ENTRY_BASE) {
@@ -1684,6 +2017,45 @@ public class ModNetworking {
                     return;
                 }
                 player.displayClientMessage(Component.literal("§e[Rika] Selected copy is no longer valid."), true);
+            });
+            ctx.setPacketHandled(true);
+        }
+    }
+
+    public static class RemoveYutaCopyPacket {
+        private final double entryId;
+
+        public RemoveYutaCopyPacket(double entryId) {
+            this.entryId = entryId;
+        }
+
+        public static void encode(RemoveYutaCopyPacket pkt, FriendlyByteBuf buf) {
+            buf.writeDouble(pkt.entryId);
+        }
+
+        public static RemoveYutaCopyPacket decode(FriendlyByteBuf buf) {
+            return new RemoveYutaCopyPacket(buf.readDouble());
+        }
+
+        public static void handle(RemoveYutaCopyPacket pkt, Supplier<NetworkEvent.Context> ctxSupplier) {
+            NetworkEvent.Context ctx = ctxSupplier.get();
+            ctx.enqueueWork(() -> {
+                ServerPlayer player = ctx.getSender();
+                if (player == null || !AddonGameRules.yutaCopy(player) || !YutaCopyStore.isActiveYuta(player)) {
+                    return;
+                }
+                int entryId = (int)Math.round(pkt.entryId);
+                if (Math.abs(pkt.entryId - (double)entryId) > 0.001D || entryId < YUTA_COPY_ENTRY_BASE || entryId >= YUTA_SUREHIT_ENTRY_BASE) {
+                    player.displayClientMessage(Component.literal("\u00a7e[Rika] Copied technique is no longer valid."), true);
+                    return;
+                }
+                for (CompoundTag candidate : YutaCopyStore.validRecords(player)) {
+                    if (stableYutaCopyEntryId(candidate.getString("recordUuid")) == entryId) {
+                        YutaCopyStore.removeRecord(player, candidate.getString("recordUuid"));
+                        return;
+                    }
+                }
+                player.displayClientMessage(Component.literal("\u00a7e[Rika] Copied technique is no longer valid."), true);
             });
             ctx.setPacketHandled(true);
         }
@@ -1747,13 +2119,11 @@ public class ModNetworking {
         public static final int OP_SUKUNA_INCOMPLETE_SUREHIT_CLEAR = 8;
         // Encoded domain mastery mutation operation handled by the server packet.
         private final int operation;
-        // Runtime index used for property index.
+
         private final int propertyIndex;
 
         /**
-         * Creates a new domain property packet instance and initializes its addon state.
          * @param operation operation used by this method.
-         * @param propertyIndex property index used by this method.
          */
         public DomainPropertyPacket(int operation, int propertyIndex) {
             this.operation = operation;
@@ -1804,6 +2174,10 @@ public class ModNetworking {
                         case 0: {
                             if (pkt.propertyIndex < 0 || pkt.propertyIndex >= DomainMasteryProperties.values().length) break;
                             DomainMasteryProperties prop = DomainMasteryProperties.values()[pkt.propertyIndex];
+                            if (!AddonGameRules.domainMasteryProperty(sender, prop)) {
+                                sender.displayClientMessage(ModNetworking.domainMsgError(ModNetworking.domainPropLabel(prop) + " is disabled by gamerule"), false);
+                                return;
+                            }
                             if (data.getDomainMasteryLevel() < prop.unlockLevel()) {
                                 sender.displayClientMessage(ModNetworking.domainMsgError("Property locked \u2022 Reach Domain Mastery Lv." + prop.unlockLevel()), false);
                                 return;
@@ -1878,6 +2252,10 @@ public class ModNetworking {
                         case 5: {
                             if (pkt.propertyIndex < 0 || pkt.propertyIndex >= DomainMasteryProperties.values().length) break;
                             DomainMasteryProperties prop = DomainMasteryProperties.values()[pkt.propertyIndex];
+                            if (!AddonGameRules.domainMasteryProperty(sender, prop)) {
+                                sender.displayClientMessage(ModNetworking.domainMsgError(ModNetworking.domainPropLabel(prop) + " is disabled by gamerule"), false);
+                                return;
+                            }
                             if (data.getDomainMasteryLevel() < 5) {
                                 sender.displayClientMessage(ModNetworking.domainMsgError("Negative Modify unlocks at Domain Mastery Lv.5"), false);
                                 return;
@@ -1918,8 +2296,16 @@ public class ModNetworking {
                             break;
                         }
                         case 7: {
+                            if (!AddonGameRules.domainMasteryCleaveCovenant(sender)) {
+                                sender.displayClientMessage(ModNetworking.domainMsgError("Cleave Covenant is disabled by gamerule"), false);
+                                break;
+                            }
                             if (!ModNetworking.hasDomainExpansionAdvancement(sender)) {
                                 sender.displayClientMessage(ModNetworking.domainMsgError("Requires the Domain Expansion achievement"), false);
+                                break;
+                            }
+                            if (!DomainAddonUtils.passesCleaveCovenantShrineGate(sender)) {
+                                sender.displayClientMessage(ModNetworking.domainMsgError("Cleave Covenant is only available while Shrine is your active technique"), false);
                                 break;
                             }
                             if (!data.isBlackFlashMasteryUnlocked()) {
@@ -1939,6 +2325,14 @@ public class ModNetworking {
                             break;
                         }
                         case 8: {
+                            if (!AddonGameRules.domainMasteryCleaveCovenant(sender)) {
+                                sender.displayClientMessage(ModNetworking.domainMsgError("Cleave Covenant is disabled by gamerule"), false);
+                                break;
+                            }
+                            if (!DomainAddonUtils.passesCleaveCovenantShrineGate(sender)) {
+                                sender.displayClientMessage(ModNetworking.domainMsgError("Cleave Covenant can only be changed while Shrine is your active technique"), false);
+                                break;
+                            }
                             if (!data.isSukunaIncompleteSureHitUnlocked()) {
                                 sender.displayClientMessage(ModNetworking.domainMsgError("Cleave Covenant is not currently sealed"), false);
                                 break;
@@ -2045,11 +2439,11 @@ public class ModNetworking {
         private final int level;
         // Selected domain form transmitted to the client.
         private final int form;
-        // Remaining property points transmitted to the client.
+
         private final int points;
-        // Per-property level array transmitted to the client in enum order.
+
         private final int[] propLevels;
-        // Name of the property currently assigned as the negative modify target.
+
         private final String negativeProperty;
         // Current negative modify level transmitted to the client.
         private final int negativeLevel;
@@ -2065,6 +2459,14 @@ public class ModNetworking {
          * @param hasOpenBarrierAdvancement has open barrier advancement used by this method.
          */
         public DomainMasterySyncPacket(DomainMasteryData data, boolean hasOpenBarrierAdvancement) {
+            this(data, hasOpenBarrierAdvancement, true);
+        }
+
+        public DomainMasterySyncPacket(DomainMasteryData data, boolean hasOpenBarrierAdvancement, boolean shrineUser) {
+            this(data, hasOpenBarrierAdvancement, shrineUser, true);
+        }
+
+        public DomainMasterySyncPacket(DomainMasteryData data, boolean hasOpenBarrierAdvancement, boolean shrineUser, boolean cleaveCovenantEnabled) {
             this.xp = data.getDomainXP();
             this.level = data.getDomainMasteryLevel();
             this.form = data.getDomainTypeSelected();
@@ -2072,8 +2474,8 @@ public class ModNetworking {
             this.negativeProperty = data.getNegativeProperty();
             this.negativeLevel = data.getNegativeLevel();
             this.hasOpenBarrierAdvancement = hasOpenBarrierAdvancement;
-            this.sukunaIncompleteSureHitUnlocked = data.isSukunaIncompleteSureHitUnlocked();
-            this.blackFlashMasteryUnlocked = data.isBlackFlashMasteryUnlocked();
+            this.sukunaIncompleteSureHitUnlocked = cleaveCovenantEnabled && shrineUser && data.isSukunaIncompleteSureHitUnlocked();
+            this.blackFlashMasteryUnlocked = cleaveCovenantEnabled && shrineUser && data.isBlackFlashMasteryUnlocked();
             this.propLevels = new int[DomainMasteryProperties.values().length];
             for (int i = 0; i < this.propLevels.length; ++i) {
                 this.propLevels[i] = data.getPropertyLevel(DomainMasteryProperties.values()[i]);
@@ -2131,7 +2533,6 @@ public class ModNetworking {
          * @param form form used by this method.
          * @param points points used by this method.
          * @param levels levels used by this method.
-         * @param negativeProperty property identifier involved in this operation.
          * @param negativeLevel level value used by this operation.
          * @param hasOpenBarrierAdvancement has open barrier advancement used by this method.
          */
@@ -2159,6 +2560,286 @@ public class ModNetworking {
         }
     }
 
+    public static class DomainLeashHudPacket {
+        private final boolean active;
+        private final int remainingTicks;
+        private final int maxTicks;
+        private final int form;
+
+        public DomainLeashHudPacket(boolean active, int remainingTicks, int maxTicks, int form) {
+            this.active = active;
+            this.remainingTicks = remainingTicks;
+            this.maxTicks = maxTicks;
+            this.form = form;
+        }
+
+        public static void encode(DomainLeashHudPacket pkt, FriendlyByteBuf buf) {
+            buf.writeBoolean(pkt.active);
+            buf.writeVarInt(pkt.remainingTicks);
+            buf.writeVarInt(pkt.maxTicks);
+            buf.writeVarInt(pkt.form);
+        }
+
+        public static DomainLeashHudPacket decode(FriendlyByteBuf buf) {
+            return new DomainLeashHudPacket(buf.readBoolean(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt());
+        }
+
+        public static void handle(DomainLeashHudPacket pkt, Supplier<NetworkEvent.Context> ctx) {
+            ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn((Dist)Dist.CLIENT,
+                    () -> () -> ClientPacketHandler.updateDomainLeashHud(pkt.active, pkt.remainingTicks, pkt.maxTicks, pkt.form)));
+            ctx.get().setPacketHandled(true);
+        }
+    }
+
+    public static class MartialTrainingOpenPacket {
+        public static void encode(MartialTrainingOpenPacket pkt, FriendlyByteBuf buf) {
+        }
+
+        public static MartialTrainingOpenPacket decode(FriendlyByteBuf buf) {
+            return new MartialTrainingOpenPacket();
+        }
+
+        public static void handle(MartialTrainingOpenPacket pkt, Supplier<NetworkEvent.Context> ctx) {
+            ctx.get().enqueueWork(() -> {
+                ServerPlayer sender = ctx.get().getSender();
+                if (sender != null) {
+                    ModNetworking.openMartialTraining(sender);
+                }
+            });
+            ctx.get().setPacketHandled(true);
+        }
+    }
+
+    public static class MartialTrainingOpenScreenPacket {
+        public static void encode(MartialTrainingOpenScreenPacket pkt, FriendlyByteBuf buf) {
+        }
+
+        public static MartialTrainingOpenScreenPacket decode(FriendlyByteBuf buf) {
+            return new MartialTrainingOpenScreenPacket();
+        }
+
+        public static void handle(MartialTrainingOpenScreenPacket pkt, Supplier<NetworkEvent.Context> ctx) {
+            ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn((Dist)Dist.CLIENT, () -> () -> ClientPacketHandler.openMartialTrainingScreen()));
+            ctx.get().setPacketHandled(true);
+        }
+    }
+
+    public static class MartialTrainingSyncPacket {
+        private final double xp;
+        private final double xpRequired;
+        private final int points;
+        private final int bestCombo;
+        private final int state;
+        private final int hitCount;
+        private final int decayTimer;
+        private final int comboWindow;
+        private final int recoveryTimer;
+        private final int recoveryMax;
+        private final int grabTicks;
+        private final int grabMax;
+        private final int beatdownHits;
+        private final int beatdownMax;
+        private final int grabHand;
+        private final int[] skillLevels;
+        private final List<QuestProgress.Progress> quests;
+
+        public MartialTrainingSyncPacket(ServerPlayer player) {
+            CompoundTag data = player.getPersistentData();
+            this.xp = data.getDouble(ComboConstants.KEY_COMBAT_XP);
+            this.xpRequired = AddonGameRules.positiveInt(player, AddonGameRules.MARTIAL_XP_CONVERSION_THRESHOLD,
+                    (int) ComboConstants.XP_PER_TRAINING_POINT);
+            this.points = data.getInt(ComboConstants.KEY_TRAINING_POINTS);
+            this.bestCombo = data.getInt(ComboConstants.KEY_COMBO_BEST);
+            this.state = ComboState.fromOrdinal(data.getInt(ComboConstants.KEY_STATE)).ordinal();
+            this.hitCount = data.getInt(ComboConstants.KEY_HIT_COUNT);
+            this.decayTimer = data.getInt(ComboConstants.KEY_DECAY_TIMER);
+            this.comboWindow = MartialSkills.comboWindowTicks(player);
+            this.recoveryTimer = data.getInt(ComboConstants.KEY_RECOVERY_TIMER);
+            this.recoveryMax = MartialSkills.recoveryTicks(player);
+            this.grabTicks = data.getInt(ComboConstants.KEY_GRAB_TICKS);
+            this.grabMax = MartialSkills.grabHoldMaxTicks(player);
+            this.beatdownHits = data.getInt(ComboConstants.KEY_BEATDOWN_HITS);
+            int activeBeatdownMax = data.getInt(ComboConstants.KEY_BEATDOWN_MAX);
+            this.beatdownMax = activeBeatdownMax > 0 ? activeBeatdownMax : MartialSkills.manualBeatdownMaxHits(player);
+            String hand = data.getString(ComboConstants.KEY_GRAB_HAND);
+            this.grabHand = "off".equals(hand) ? 2 : ("main".equals(hand) ? 1 : 0);
+            MartialSkills.Skill[] skills = MartialSkills.Skill.values();
+            this.skillLevels = new int[skills.length];
+            for (int i = 0; i < skills.length; i++) {
+                this.skillLevels[i] = MartialSkills.getLevel(player, skills[i]);
+            }
+            this.quests = QuestStorage.decode(data.getList(QuestStorage.KEY_QUEST_PROGRESS, Tag.TAG_COMPOUND));
+        }
+
+        private MartialTrainingSyncPacket(double xp, double xpRequired, int points, int bestCombo, int state,
+                                          int hitCount, int decayTimer, int comboWindow, int recoveryTimer,
+                                          int recoveryMax, int grabTicks, int grabMax, int beatdownHits,
+                                          int beatdownMax, int grabHand, int[] skillLevels,
+                                          List<QuestProgress.Progress> quests) {
+            this.xp = xp;
+            this.xpRequired = xpRequired;
+            this.points = points;
+            this.bestCombo = bestCombo;
+            this.state = state;
+            this.hitCount = hitCount;
+            this.decayTimer = decayTimer;
+            this.comboWindow = comboWindow;
+            this.recoveryTimer = recoveryTimer;
+            this.recoveryMax = recoveryMax;
+            this.grabTicks = grabTicks;
+            this.grabMax = grabMax;
+            this.beatdownHits = beatdownHits;
+            this.beatdownMax = beatdownMax;
+            this.grabHand = grabHand;
+            this.skillLevels = skillLevels == null ? new int[0] : skillLevels;
+            this.quests = quests == null ? new ArrayList<>() : quests;
+        }
+
+        public static void encode(MartialTrainingSyncPacket pkt, FriendlyByteBuf buf) {
+            buf.writeDouble(pkt.xp);
+            buf.writeDouble(pkt.xpRequired);
+            buf.writeVarInt(pkt.points);
+            buf.writeVarInt(pkt.bestCombo);
+            buf.writeVarInt(pkt.state);
+            buf.writeVarInt(pkt.hitCount);
+            buf.writeVarInt(pkt.decayTimer);
+            buf.writeVarInt(pkt.comboWindow);
+            buf.writeVarInt(pkt.recoveryTimer);
+            buf.writeVarInt(pkt.recoveryMax);
+            buf.writeVarInt(pkt.grabTicks);
+            buf.writeVarInt(pkt.grabMax);
+            buf.writeVarInt(pkt.beatdownHits);
+            buf.writeVarInt(pkt.beatdownMax);
+            buf.writeVarInt(pkt.grabHand);
+            buf.writeVarInt(pkt.skillLevels.length);
+            for (int level : pkt.skillLevels) {
+                buf.writeVarInt(level);
+            }
+            buf.writeVarInt(pkt.quests.size());
+            for (QuestProgress.Progress q : pkt.quests) {
+                if (q == null) {
+                    // Defensive: write a benign placeholder that decode will skip.
+                    buf.writeUtf("");
+                    buf.writeVarInt(0);
+                    buf.writeVarInt(0);
+                    buf.writeVarInt(1);
+                    continue;
+                }
+                buf.writeUtf(q.questId() == null ? "" : q.questId());
+                buf.writeVarInt(q.state() == null ? QuestProgress.State.LOCKED.ordinal() : q.state().ordinal());
+                buf.writeVarInt(q.current());
+                buf.writeVarInt(q.target());
+            }
+        }
+
+        public static MartialTrainingSyncPacket decode(FriendlyByteBuf buf) {
+            double xp = buf.readDouble();
+            double xpRequired = buf.readDouble();
+            int points = buf.readVarInt();
+            int bestCombo = buf.readVarInt();
+            int state = buf.readVarInt();
+            int hitCount = buf.readVarInt();
+            int decayTimer = buf.readVarInt();
+            int comboWindow = buf.readVarInt();
+            int recoveryTimer = buf.readVarInt();
+            int recoveryMax = buf.readVarInt();
+            int grabTicks = buf.readVarInt();
+            int grabMax = buf.readVarInt();
+            int beatdownHits = buf.readVarInt();
+            int beatdownMax = buf.readVarInt();
+            int grabHand = buf.readVarInt();
+            int count = Math.max(0, Math.min(32, buf.readVarInt()));
+            int[] skillLevels = new int[count];
+            for (int i = 0; i < count; i++) {
+                skillLevels[i] = buf.readVarInt();
+            }
+            int questCount = Math.max(0, Math.min(256, buf.readVarInt()));
+            List<QuestProgress.Progress> quests = new ArrayList<>();
+            QuestProgress.State[] states = QuestProgress.State.values();
+            for (int i = 0; i < questCount; i++) {
+                String questId = buf.readUtf();
+                int stateOrdinal = buf.readVarInt();
+                int current = buf.readVarInt();
+                int target = buf.readVarInt();
+                // Defensive: skip malformed entries so the client cache never holds invalid quest rows.
+                if (questId == null || questId.isEmpty() || target <= 0
+                        || stateOrdinal < 0 || stateOrdinal >= states.length) {
+                    continue;
+                }
+                quests.add(new QuestProgress.Progress(questId, states[stateOrdinal], current, target));
+            }
+            return new MartialTrainingSyncPacket(xp, xpRequired, points, bestCombo, state, hitCount, decayTimer,
+                    comboWindow, recoveryTimer, recoveryMax, grabTicks, grabMax, beatdownHits, beatdownMax, grabHand, skillLevels, quests);
+        }
+
+        public static void handle(MartialTrainingSyncPacket pkt, Supplier<NetworkEvent.Context> ctx) {
+            ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn((Dist)Dist.CLIENT, () -> () -> ClientPacketHandler.syncMartialTraining(pkt.xp, pkt.xpRequired, pkt.points, pkt.bestCombo, pkt.state, pkt.hitCount, pkt.decayTimer, pkt.comboWindow, pkt.recoveryTimer, pkt.recoveryMax, pkt.grabTicks, pkt.grabMax, pkt.beatdownHits, pkt.beatdownMax, pkt.grabHand, pkt.skillLevels, pkt.quests)));
+            ctx.get().setPacketHandled(true);
+        }
+    }
+
+    public static class SneakSuppressPacket {
+        private final int durationMs;
+
+        public SneakSuppressPacket(int durationMs) {
+            this.durationMs = durationMs;
+        }
+
+        public static void encode(SneakSuppressPacket pkt, FriendlyByteBuf buf) {
+            buf.writeVarInt(Math.max(50, Math.min(3000, pkt.durationMs)));
+        }
+
+        public static SneakSuppressPacket decode(FriendlyByteBuf buf) {
+            return new SneakSuppressPacket(buf.readVarInt());
+        }
+
+        public static void handle(SneakSuppressPacket pkt, Supplier<NetworkEvent.Context> ctx) {
+            ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn((Dist)Dist.CLIENT,
+                    () -> () -> ClientPacketHandler.suppressSneakFor(pkt.durationMs)));
+            ctx.get().setPacketHandled(true);
+        }
+    }
+
+    public static class MartialTrainingSkillPacket {
+        public static final int OP_UPGRADE = 0;
+        public static final int OP_RESET = 1;
+        private final int operation;
+        private final int skillIndex;
+
+        public MartialTrainingSkillPacket(int operation, int skillIndex) {
+            this.operation = operation;
+            this.skillIndex = skillIndex;
+        }
+
+        public static void encode(MartialTrainingSkillPacket pkt, FriendlyByteBuf buf) {
+            buf.writeVarInt(pkt.operation);
+            buf.writeVarInt(pkt.skillIndex);
+        }
+
+        public static MartialTrainingSkillPacket decode(FriendlyByteBuf buf) {
+            return new MartialTrainingSkillPacket(buf.readVarInt(), buf.readVarInt());
+        }
+
+        public static void handle(MartialTrainingSkillPacket pkt, Supplier<NetworkEvent.Context> ctx) {
+            ctx.get().enqueueWork(() -> {
+                ServerPlayer sender = ctx.get().getSender();
+                if (sender == null || !AddonGameRules.enabled(sender, AddonGameRules.COMBAT_TRAINING_ENABLED)) {
+                    return;
+                }
+                if (pkt.operation == OP_RESET) {
+                    MartialSkills.reset(sender);
+                    MartialTransientState.clearAfterTrainingReset(sender);
+                } else if (pkt.operation == OP_UPGRADE) {
+                    MartialSkills.Skill[] skills = MartialSkills.Skill.values();
+                    if (pkt.skillIndex >= 0 && pkt.skillIndex < skills.length) {
+                        MartialSkills.spendPoint(sender, skills[pkt.skillIndex]);
+                    }
+                }
+                ModNetworking.sendMartialSync(sender);
+            });
+            ctx.get().setPacketHandled(true);
+        }
+    }
 
     public static class GojoTeleportGhostPacket {
         private final double x;
@@ -2193,9 +2874,66 @@ public class ModNetworking {
             ctx.setPacketHandled(true);
         }
     }
+
+    public static class TechniqueTextBoxPacket {
+        private final int entityId;
+        private final String text;
+        private final int kind;
+        private final int durationTicks;
+        private final int bgColor;
+        private final int textColor;
+        private final int priority;
+        private final boolean shake;
+
+        public TechniqueTextBoxPacket(int entityId, String text, int kind, int durationTicks) {
+            this(entityId, text, kind, durationTicks, 0xFFFFFFFF, 0xFF090909);
+        }
+
+        public TechniqueTextBoxPacket(int entityId, String text, int kind, int durationTicks, int bgColor, int textColor) {
+            this(entityId, text, kind, durationTicks, bgColor, textColor, TEXTBOX_PRIORITY_NORMAL);
+        }
+
+        public TechniqueTextBoxPacket(int entityId, String text, int kind, int durationTicks, int bgColor, int textColor, int priority) {
+            this(entityId, text, kind, durationTicks, bgColor, textColor, priority, false);
+        }
+
+        public TechniqueTextBoxPacket(int entityId, String text, int kind, int durationTicks, int bgColor, int textColor, int priority, boolean shake) {
+            this.entityId = entityId;
+            this.text = text == null ? "" : text;
+            this.kind = kind == 1 ? 1 : 0;
+            this.durationTicks = Math.max(1, Math.min(100, durationTicks));
+            this.bgColor = bgColor;
+            this.textColor = textColor;
+            this.priority = Math.max(0, Math.min(100, priority));
+            this.shake = shake;
+        }
+
+        public static void encode(TechniqueTextBoxPacket pkt, FriendlyByteBuf buf) {
+            buf.writeVarInt(pkt.entityId);
+            buf.writeUtf(pkt.text, 256);
+            buf.writeVarInt(pkt.kind);
+            buf.writeVarInt(pkt.durationTicks);
+            buf.writeInt(pkt.bgColor);
+            buf.writeInt(pkt.textColor);
+            buf.writeVarInt(pkt.priority);
+            buf.writeBoolean(pkt.shake);
+        }
+
+        public static TechniqueTextBoxPacket decode(FriendlyByteBuf buf) {
+            return new TechniqueTextBoxPacket(buf.readVarInt(), buf.readUtf(256), buf.readVarInt(), buf.readVarInt(), buf.readInt(), buf.readInt(), buf.readVarInt(), buf.readBoolean());
+        }
+
+        public static void handle(TechniqueTextBoxPacket pkt, Supplier<NetworkEvent.Context> ctxSupplier) {
+            NetworkEvent.Context ctx = ctxSupplier.get();
+            ctx.enqueueWork(() -> DistExecutor.unsafeRunWhenOn((Dist)Dist.CLIENT,
+                    () -> () -> ClientPacketHandler.showTechniqueTextBox(pkt.entityId, pkt.text, pkt.kind, pkt.durationTicks, pkt.bgColor, pkt.textColor, pkt.priority, pkt.shake)));
+            ctx.setPacketHandled(true);
+        }
+    }
  
     private static boolean canManageAddonGameRules(ServerPlayer player) {
-        return player != null && player.hasPermissions(2);
+        return player != null && (player.hasPermissions(2)
+                || player.server != null && player.server.isSingleplayerOwner(player.getGameProfile()));
     }
 
     private static void sendAddonGameRulesSnapshot(ServerPlayer player) {
@@ -2231,7 +2969,7 @@ public class ModNetworking {
             buf.writeUtf(rule.tabName(), 64);
             buf.writeVarInt(rule.tabOrder());
             buf.writeUtf(rule.label(), 128);
-            buf.writeUtf(rule.description(), 220);
+            buf.writeUtf(rule.description(), GAME_RULE_DESCRIPTION_UTF_MAX);
             buf.writeVarInt(rule.kind().ordinal());
             buf.writeUtf(rule.value(), 64);
             buf.writeUtf(rule.defaultValue(), 64);
@@ -2249,7 +2987,7 @@ public class ModNetworking {
             String tabName = buf.readUtf(64);
             int tabOrder = buf.readVarInt();
             String label = buf.readUtf(128);
-            String description = buf.readUtf(220);
+            String description = buf.readUtf(GAME_RULE_DESCRIPTION_UTF_MAX);
             int kindOrdinal = Math.max(0, Math.min(kinds.length - 1, buf.readVarInt()));
             String value = buf.readUtf(64);
             String defaultValue = buf.readUtf(64);
@@ -2396,6 +3134,39 @@ public class ModNetworking {
         CHANNEL.sendToServer((Object)new GojoShiftTapPacket());
     }
 
+    public static void sendDodgeInput(int moveMask, long clientTimestamp) {
+        CHANNEL.sendToServer((Object)new DodgeInputPacket(moveMask, clientTimestamp));
+    }
+
+    public static void sendClashMash() {
+        CHANNEL.sendToServer((Object)new ClashMashPacket());
+    }
+
+    public static void sendDodgeFeedback(net.minecraft.server.level.ServerPlayer player, boolean perfectDodge) {
+        if (player == null || !AddonGameRules.enabled(player.level(), AddonGameRules.MARTIAL_DODGE_ENABLED)) {
+            return;
+        }
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), (Object)new DodgeFeedbackPacket(perfectDodge));
+    }
+
+    /** Pushes the live Beatdown_Clash mash tug-of-war to a participant for the thin clash HUD bar. */
+    public static void sendClashHud(ServerPlayer player, int selfMash, int opponentMash, int remainingTicks, int windowTicks) {
+        if (player == null) {
+            return;
+        }
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
+                (Object)new BeatdownClashHudPacket(true, selfMash, opponentMash, remainingTicks, windowTicks));
+    }
+
+    /** Tells a participant's client to hide the clash bar (clash resolved or cancelled). */
+    public static void clearClashHud(ServerPlayer player) {
+        if (player == null) {
+            return;
+        }
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
+                (Object)new BeatdownClashHudPacket(false, 0, 0, 0, 0));
+    }
+
     public static void sendBlackFlashRelease(float clientNeedle, long timingNonce) {
         CHANNEL.sendToServer((Object)new BlackFlashReleasePacket(clientNeedle, Float.NaN, timingNonce, false));
     }
@@ -2409,7 +3180,19 @@ public class ModNetworking {
     }
 
     public static void sendBlackFlashFeedback(net.minecraft.server.level.ServerPlayer player, boolean success, boolean confirmedHit) {
-        if (player == null || !AddonGameRules.blackFlashHud(player.level())) {
+        if (player == null) {
+            return;
+        }
+        String feedbackText = success ? (confirmedHit ? "BLACK FLASH" : "RELEASED") : "FAILED";
+        CompoundTag data = player.getPersistentData();
+        long nowTick = player.level().getGameTime();
+        int feedbackType = success ? (confirmedHit ? 3 : 2) : 1;
+        if (data.getLong("jjkbrp_bf_textbox_last_tick") != nowTick || data.getInt("jjkbrp_bf_textbox_last_type") != feedbackType) {
+            data.putLong("jjkbrp_bf_textbox_last_tick", nowTick);
+            data.putInt("jjkbrp_bf_textbox_last_type", feedbackType);
+            ModNetworking.showBlackFlashTextBox((Entity)player, feedbackText);
+        }
+        if (!AddonGameRules.blackFlashHud(player.level())) {
             return;
         }
         CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), (Object)new BlackFlashFeedbackPacket(success, confirmedHit));
@@ -2455,6 +3238,69 @@ public class ModNetworking {
                     BlueRedPurpleNukeMod.resolveBlackFlashTimingRelease(player, true, pkt.clientNeedle, pkt.clientElapsedTicks, pkt.timingNonce, pkt.clientTimingSuccess);
                 }
             });
+            ctx.setPacketHandled(true);
+        }
+    }
+
+    public static class DodgeFeedbackPacket {
+        private final boolean perfectDodge;
+
+        public DodgeFeedbackPacket(boolean perfectDodge) {
+            this.perfectDodge = perfectDodge;
+        }
+
+        public static void encode(DodgeFeedbackPacket pkt, FriendlyByteBuf buf) {
+            buf.writeBoolean(pkt.perfectDodge);
+        }
+
+        public static DodgeFeedbackPacket decode(FriendlyByteBuf buf) {
+            return new DodgeFeedbackPacket(buf.readBoolean());
+        }
+
+        public static void handle(DodgeFeedbackPacket pkt, Supplier<NetworkEvent.Context> ctxSupplier) {
+            NetworkEvent.Context ctx = ctxSupplier.get();
+            ctx.enqueueWork(() -> DistExecutor.unsafeRunWhenOn((Dist)Dist.CLIENT, () -> () -> ClientPacketHandler.showDodgeFeedback(pkt.perfectDodge)));
+            ctx.setPacketHandled(true);
+        }
+    }
+
+    public static class BeatdownClashHudPacket {
+        private final boolean active;
+        private final int selfMash;
+        private final int opponentMash;
+        private final int remainingTicks;
+        private final int windowTicks;
+
+        public BeatdownClashHudPacket(boolean active, int selfMash, int opponentMash, int remainingTicks, int windowTicks) {
+            this.active = active;
+            this.selfMash = selfMash;
+            this.opponentMash = opponentMash;
+            this.remainingTicks = remainingTicks;
+            this.windowTicks = windowTicks;
+        }
+
+        public static void encode(BeatdownClashHudPacket pkt, FriendlyByteBuf buf) {
+            buf.writeBoolean(pkt.active);
+            buf.writeVarInt(pkt.selfMash);
+            buf.writeVarInt(pkt.opponentMash);
+            buf.writeVarInt(pkt.remainingTicks);
+            buf.writeVarInt(pkt.windowTicks);
+        }
+
+        public static BeatdownClashHudPacket decode(FriendlyByteBuf buf) {
+            return new BeatdownClashHudPacket(buf.readBoolean(), buf.readVarInt(), buf.readVarInt(),
+                    buf.readVarInt(), buf.readVarInt());
+        }
+
+        public static void handle(BeatdownClashHudPacket pkt, Supplier<NetworkEvent.Context> ctxSupplier) {
+            NetworkEvent.Context ctx = ctxSupplier.get();
+            ctx.enqueueWork(() -> DistExecutor.unsafeRunWhenOn((Dist)Dist.CLIENT, () -> () -> {
+                if (pkt.active) {
+                    ClientPacketHandler.updateClashHud(pkt.selfMash, pkt.opponentMash, pkt.remainingTicks, pkt.windowTicks);
+                } else {
+                    ClientPacketHandler.clearClashHud();
+                }
+            }));
             ctx.setPacketHandled(true);
         }
     }

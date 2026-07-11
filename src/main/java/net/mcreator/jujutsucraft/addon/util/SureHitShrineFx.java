@@ -114,11 +114,14 @@ public final class SureHitShrineFx {
      * the slash decision tracks the exact set of ticks on which the shrine is latched-and-up.
      */
     private static SlashVfxPolicy.SurehitLatchInputs resolveLatchInputs(ServerPlayer player, ServerLevel level, CompoundTag data) {
-        JujutsucraftModVariables.PlayerVariables vars = player.getCapability(JujutsucraftModVariables.PLAYER_VARIABLES_CAPABILITY, null).orElse(new JujutsucraftModVariables.PlayerVariables());
-        int charId = (int) Math.round(vars.SecondTechnique ? vars.PlayerCurseTechnique2 : vars.PlayerCurseTechnique);
+        boolean cleaveCovenantEnabled = net.mcreator.jujutsucraft.addon.AddonGameRules.domainMasteryCleaveCovenant(player);
+        int charId = cleaveCovenantEnabled && DomainAddonUtils.passesCleaveCovenantShrineGate(player)
+                ? SlashVfxPolicy.SUKUNA_CHAR_ID
+                : DomainAddonUtils.getActivePlayerTechniqueId(player);
         boolean surehitPurchased = player.getCapability(DomainMasteryCapabilityProvider.DOMAIN_MASTERY_CAPABILITY, null)
                 .map(DomainMasteryData::isSukunaIncompleteSureHitUnlocked)
                 .orElse(false);
+        surehitPurchased = cleaveCovenantEnabled && surehitPurchased;
         boolean hasDomainEffect = player.hasEffect((MobEffect) JujutsucraftModMobEffects.DOMAIN_EXPANSION.get());
         return new SlashVfxPolicy.SurehitLatchInputs(
                 charId,

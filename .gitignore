@@ -1,5 +1,5 @@
 # ============================================================
-# Root-level build artifacts — never commit
+# Root-level build artifacts - never commit
 # ============================================================
 build.gradle
 settings.gradle
@@ -27,12 +27,12 @@ gradle/wrapper/gradle-wrapper.jar
 .vscode/
 
 # ============================================================
-# Jujutsu Craft dependency JARs — do NOT upload to GitHub
+# Jujutsu Craft dependency JARs - do NOT upload to GitHub
 # ============================================================
 libs/*.jar
 
 # ============================================================
-# Forge MDK boilerplate files — not part of this addon
+# Forge MDK boilerplate files - not part of this addon
 # ============================================================
 CREDITS.txt
 LICENSE.txt
@@ -42,14 +42,14 @@ README.txt
 convert_mcp_to_mojang.py
 
 # ============================================================
-# src/main/java — only include the addon sources
+# src/main/java - only include the addon sources
 # ============================================================
 src/main/java/net/mcreator/jujutsucraft/*
 !src/main/java/net/mcreator/jujutsucraft/addon/
 !src/main/java/net/mcreator/jujutsucraft/LICENSE
 
 # ============================================================
-# src/main/resources — only include this addon's config + data
+# src/main/resources - only include this addon's config + data
 # (META-INF and pack.mcmeta are needed to load the addon)
 # ============================================================
 src/main/resources/*
@@ -58,9 +58,22 @@ src/main/resources/*
 !src/main/resources/mixins.jjkblueredpurple.json
 !src/main/resources/data/jjkblueredpurple/
 !src/main/resources/assets/
+
 src/main/resources/assets/*
 !src/main/resources/assets/jjkblueredpurple/
+!src/main/resources/assets/jujutsucraft/
+
 src/main/resources/assets/jjkblueredpurple/*
 !src/main/resources/assets/jjkblueredpurple/lang/
+!src/main/resources/assets/jjkblueredpurple/textures/
 src/main/resources/assets/jjkblueredpurple/lang/*
 !src/main/resources/assets/jjkblueredpurple/lang/en_us.json
+src/main/resources/assets/jjkblueredpurple/textures/*
+!src/main/resources/assets/jjkblueredpurple/textures/entity/
+src/main/resources/assets/jjkblueredpurple/textures/entity/*
+
+src/main/resources/assets/jujutsucraft/*
+!src/main/resources/assets/jujutsucraft/animations/
+!src/main/resources/assets/jujutsucraft/player_animation/
+src/main/resources/assets/jujutsucraft/animations/*
+src/main/resources/assets/jujutsucraft/player_animation/*

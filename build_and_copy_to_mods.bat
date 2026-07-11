@@ -33,7 +33,7 @@ if errorlevel 1 (
 )
 
 echo [INFO] Dang build mod bang Gradle wrapper...
-call "%~dp0gradlew.bat" --no-daemon clean build
+call "%~dp0gradlew.bat" --no-daemon clean build "-Djqwik.database=build/jqwik-test-database"
 if errorlevel 1 (
     echo [ERROR] Build failed. Kiem tra log Gradle o phia tren.
     exit /b 1

@@ -13,6 +13,7 @@ import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializer;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -20,6 +21,7 @@ import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.network.NetworkHooks;
+import net.minecraftforge.registries.ForgeRegistries;
 import org.joml.Vector3f;
 
 /**
@@ -36,18 +38,35 @@ extends Entity {
     private static final EntityDataAccessor<Optional<UUID>> OWNER_UUID = SynchedEntityData.defineId(SeveredLimbEntity.class, (EntityDataSerializer)EntityDataSerializers.OPTIONAL_UUID);
     /** Synced owner name retained for display/debug information. */
     private static final EntityDataAccessor<String> OWNER_NAME = SynchedEntityData.defineId(SeveredLimbEntity.class, (EntityDataSerializer)EntityDataSerializers.STRING);
+    /** Synced owner entity type id used to avoid player-skin fallback for NPC limbs. */
+    private static final EntityDataAccessor<String> OWNER_TYPE_ID = SynchedEntityData.defineId(SeveredLimbEntity.class, (EntityDataSerializer)EntityDataSerializers.STRING);
     /** Synced flag indicating whether the originating player used the slim model variant. */
     private static final EntityDataAccessor<Boolean> SLIM_MODEL = SynchedEntityData.defineId(SeveredLimbEntity.class, (EntityDataSerializer)EntityDataSerializers.BOOLEAN);
+    /** Synced flag preserving whether the originating owner should drip curse-purple blood. */
+    private static final EntityDataAccessor<Boolean> CURSE_BLOOD = SynchedEntityData.defineId(SeveredLimbEntity.class, (EntityDataSerializer)EntityDataSerializers.BOOLEAN);
     /** Client-side blood drip particle used while the detached limb is still fresh. */
     private static final DustParticleOptions BLOOD_DRIP = new DustParticleOptions(new Vector3f(0.5f, 0.02f, 0.02f), 0.6f);
+    /** Client-side purple blood drip particle used for cursed-spirit detached limbs. */
+    private static final DustParticleOptions CURSE_BLOOD_DRIP = new DustParticleOptions(new Vector3f(0.45f, 0.04f, 0.62f), 0.6f);
     /** Maximum lifetime before the detached limb despawns, measured in ticks. */
     private static final int MAX_LIFETIME = 200;
+    private static final double GRAVITY = 0.055D;
+    private static final double AIR_DRAG = 0.985D;
+    private static final double GROUND_FRICTION = 0.62D;
+    private static final double MAX_HORIZONTAL_SPEED = 0.22D;
+    private static final double MAX_UPWARD_SPEED = 0.16D;
+    private static final double MAX_FALL_SPEED = -0.48D;
+    private static final double STOP_SPEED_SQR = 4.0E-4D;
     /** Number of ticks this detached limb has existed. */
     private int lifetime = 0;
     /** Cosmetic X-axis rotation used by the renderer. */
     private float rotX;
     /** Cosmetic Z-axis rotation used by the renderer. */
     private float rotZ;
+    /** Previous tick X-axis rotation used for smooth client interpolation. */
+    private float prevRotX;
+    /** Previous tick Z-axis rotation used for smooth client interpolation. */
+    private float prevRotZ;
 
     /**
      * Base constructor used by the entity type registration and spawning system.
@@ -60,6 +79,8 @@ extends Entity {
         // Start with random tumble angles so detached limbs do not all look identical on spawn.
         this.rotX = level.getRandom().nextFloat() * 360.0f;
         this.rotZ = level.getRandom().nextFloat() * 360.0f;
+        this.prevRotX = this.rotX;
+        this.prevRotZ = this.rotZ;
     }
 
     /**
@@ -74,7 +95,10 @@ extends Entity {
         this.entityData.set(LIMB_TYPE_ID, limbType.getIndex());
         this.entityData.set(OWNER_UUID, Optional.of(owner.getUUID()));
         this.entityData.set(OWNER_NAME, owner.getName().getString());
+        ResourceLocation ownerTypeId = ForgeRegistries.ENTITY_TYPES.getKey(owner.getType());
+        this.entityData.set(OWNER_TYPE_ID, ownerTypeId != null ? ownerTypeId.toString() : "");
         this.entityData.set(SLIM_MODEL, false);
+        this.entityData.set(CURSE_BLOOD, JjcNpcLimbAllowlist.isCurseLike(owner));
     }
 
     /**
@@ -84,7 +108,9 @@ extends Entity {
         this.entityData.define(LIMB_TYPE_ID, 0);
         this.entityData.define(OWNER_UUID, Optional.empty());
         this.entityData.define(OWNER_NAME, "");
+        this.entityData.define(OWNER_TYPE_ID, "");
         this.entityData.define(SLIM_MODEL, false);
+        this.entityData.define(CURSE_BLOOD, false);
     }
 
     /**
@@ -115,6 +141,15 @@ extends Entity {
     }
 
     /**
+     * Returns the stored owner entity type id.
+     *
+     * @return owner type id, such as {@code minecraft:player} or {@code jujutsucraft:sukuna}
+     */
+    public String getOwnerTypeId() {
+        return (String)this.entityData.get(OWNER_TYPE_ID);
+    }
+
+    /**
      * Returns whether the renderer should use the slim player model.
      *
      * @return {@code true} for the slim model variant
@@ -132,6 +167,10 @@ extends Entity {
         return this.rotX;
     }
 
+    public float getLimbRotX(float partialTick) {
+        return this.prevRotX + (this.rotX - this.prevRotX) * partialTick;
+    }
+
     /**
      * Returns the cosmetic Z-axis tumble rotation.
      *
@@ -141,42 +180,63 @@ extends Entity {
         return this.rotZ;
     }
 
+    public float getLimbRotZ(float partialTick) {
+        return this.prevRotZ + (this.rotZ - this.prevRotZ) * partialTick;
+    }
+
     /**
      * Updates lifetime, simple physics, and client blood drip particles.
      */
     public void tick() {
         super.tick();
+        this.prevRotX = this.rotX;
+        this.prevRotZ = this.rotZ;
         ++this.lifetime;
-        if (this.lifetime > 200 && !this.level().isClientSide) {
+        if (this.lifetime > MAX_LIFETIME && !this.level().isClientSide) {
             this.discard();
             return;
         }
-        Vec3 motion = this.getDeltaMovement();
+        Vec3 motion = this.clampMotion(this.getDeltaMovement());
         if (!this.onGround()) {
-            // Airborne limbs keep tumbling until they settle.
-            this.rotX += 5.0f;
-            this.rotZ += 3.0f;
-        } else {
-            // Ground friction rapidly damps the detached limb after landing.
-            motion = new Vec3(motion.x * 0.92, 0.0, motion.z * 0.92);
-            if (Math.abs(motion.y) < 0.01) {
-                motion = new Vec3(motion.x, 0.0, motion.z);
-            }
+            motion = this.clampMotion(motion.add(0.0, -GRAVITY, 0.0));
+            float tumble = (float)Math.min(5.0D, 1.2D + motion.length() * 14.0D);
+            this.rotX += tumble;
+            this.rotZ += tumble * 0.62f;
         }
-        this.setDeltaMovement(motion);
         this.move(MoverType.SELF, motion);
-        if (this.onGround() && motion.y < -0.01) {
-            // Small bounce when the limb first hits the ground.
-            this.setDeltaMovement(new Vec3(motion.x * 0.8, -motion.y * 0.3, motion.z * 0.8));
+        if (this.onGround()) {
+            motion = new Vec3(motion.x * GROUND_FRICTION, 0.0, motion.z * GROUND_FRICTION);
+            if (motion.horizontalDistanceSqr() < STOP_SPEED_SQR) {
+                motion = Vec3.ZERO;
+            }
+        } else {
+            motion = new Vec3(motion.x * AIR_DRAG, motion.y * AIR_DRAG, motion.z * AIR_DRAG);
         }
-        if (!this.onGround()) {
-            // Apply simple gravity while the limb is airborne.
-            this.setDeltaMovement(this.getDeltaMovement().subtract(0.0, 0.04, 0.0));
-        }
+        this.setDeltaMovement(this.clampMotion(motion));
         if (this.level().isClientSide && this.lifetime < 100 && this.level().getRandom().nextInt(3) == 0) {
             // Early in its lifetime the limb occasionally emits a blood drip particle for extra feedback.
-            this.level().addParticle((ParticleOptions)BLOOD_DRIP, this.getX() + this.level().getRandom().nextGaussian() * 0.05, this.getY() + 0.1, this.getZ() + this.level().getRandom().nextGaussian() * 0.05, 0.0, -0.03, 0.0);
+            this.level().addParticle((ParticleOptions)this.bloodDripParticle(), this.getX() + this.level().getRandom().nextGaussian() * 0.05, this.getY() + 0.1, this.getZ() + this.level().getRandom().nextGaussian() * 0.05, 0.0, -0.03, 0.0);
         }
+    }
+
+    private DustParticleOptions bloodDripParticle() {
+        return (Boolean)this.entityData.get(CURSE_BLOOD) || JjcNpcLimbAllowlist.isCurseLikeId(this.getOwnerTypeId()) ? CURSE_BLOOD_DRIP : BLOOD_DRIP;
+    }
+
+    private Vec3 clampMotion(Vec3 motion) {
+        if (motion == null) {
+            return Vec3.ZERO;
+        }
+        double x = motion.x;
+        double z = motion.z;
+        double horizontal = Math.sqrt(x * x + z * z);
+        if (horizontal > MAX_HORIZONTAL_SPEED) {
+            double scale = MAX_HORIZONTAL_SPEED / horizontal;
+            x *= scale;
+            z *= scale;
+        }
+        double y = Math.max(MAX_FALL_SPEED, Math.min(MAX_UPWARD_SPEED, motion.y));
+        return new Vec3(x, y, z);
     }
 
     /**
@@ -190,10 +250,14 @@ extends Entity {
             this.entityData.set(OWNER_UUID, Optional.of(tag.getUUID("OwnerUUID")));
         }
         this.entityData.set(OWNER_NAME, tag.getString("OwnerName"));
+        this.entityData.set(OWNER_TYPE_ID, tag.getString("OwnerTypeId"));
         this.entityData.set(SLIM_MODEL, tag.getBoolean("SlimModel"));
+        this.entityData.set(CURSE_BLOOD, tag.getBoolean("CurseBlood") || JjcNpcLimbAllowlist.isCurseLikeId(tag.getString("OwnerTypeId")));
         this.lifetime = tag.getInt("Lifetime");
         this.rotX = tag.getFloat("RotX");
         this.rotZ = tag.getFloat("RotZ");
+        this.prevRotX = this.rotX;
+        this.prevRotZ = this.rotZ;
     }
 
     /**
@@ -205,7 +269,9 @@ extends Entity {
         tag.putInt("LimbType", ((Integer)this.entityData.get(LIMB_TYPE_ID)).intValue());
         this.getOwnerUUID().ifPresent(uuid -> tag.putUUID("OwnerUUID", uuid));
         tag.putString("OwnerName", this.getOwnerName());
+        tag.putString("OwnerTypeId", this.getOwnerTypeId());
         tag.putBoolean("SlimModel", this.isSlimModel());
+        tag.putBoolean("CurseBlood", (Boolean)this.entityData.get(CURSE_BLOOD));
         tag.putInt("Lifetime", this.lifetime);
         tag.putFloat("RotX", this.rotX);
         tag.putFloat("RotZ", this.rotZ);

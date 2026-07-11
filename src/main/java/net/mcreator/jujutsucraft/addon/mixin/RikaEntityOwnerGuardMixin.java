@@ -1,6 +1,7 @@
 package net.mcreator.jujutsucraft.addon.mixin;
 
 import net.mcreator.jujutsucraft.addon.AddonGameRules;
+import net.mcreator.jujutsucraft.addon.yuta.RikaCursedToolStorage;
 import net.mcreator.jujutsucraft.entity.Rika2Entity;
 import net.mcreator.jujutsucraft.entity.RikaEntity;
 import net.minecraft.nbt.CompoundTag;
@@ -29,12 +30,14 @@ public class RikaEntityOwnerGuardMixin {
     private void jjkbrp$restoreOwnerBeforeBaseRikaTick(CallbackInfo ci) {
         Entity rika = (Entity)(Object)this;
         RikaEntityOwnerGuardMixin.jjkbrp$restoreOwnerAndClearFriendlyTarget(rika, "HEAD");
+        RikaCursedToolStorage.freezeOpenStorageRika(rika);
     }
 
     @Inject(method = {"m_6075_"}, at = {@At(value = "TAIL")}, remap = false)
     private void jjkbrp$restoreOwnerAfterBaseRikaTick(CallbackInfo ci) {
         Entity rika = (Entity)(Object)this;
         RikaEntityOwnerGuardMixin.jjkbrp$restoreOwnerAndClearFriendlyTarget(rika, "TAIL");
+        RikaCursedToolStorage.freezeOpenStorageRika(rika);
     }
 
     @Unique

@@ -1,5 +1,6 @@
 package net.mcreator.jujutsucraft.addon;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Random;
@@ -64,10 +65,13 @@ extends Screen {
     private int drawPropRow = 82;
     // Scaled property column width used during rendering.
     private int drawPropColW = 143;
+    // Scaled property columns used during rendering.
+    private int drawPropColumns = 2;
     // Scaled horizontal property gap used during rendering.
     private int drawPropGapX = 16;
     // Scaled vertical property gap used during rendering.
     private int drawPropGapY = 12;
+    private double propertyScroll = 0.0D;
     // Packed color used for the main mastery panel background.
     private static final int PANEL_BG = 463645;
     // Packed color used for the mastery panel border.
@@ -219,14 +223,18 @@ extends Screen {
         this.fontScale = Math.min(1.0f, Math.min((float)availW / 640.0f, (float)availH / 682.0f));
         this.drawW = Math.max(180, (int)((float)PANEL_W * this.fontScale));
         this.drawH = Math.max(180, (int)((float)PANEL_H * this.fontScale));
-        this.drawHeaderH = Math.max(52, (int)(154.0f * this.fontScale));
+        this.drawHeaderH = Math.max(82, (int)(154.0f * this.fontScale));
         this.drawFooterH = Math.max(28, (int)(56.0f * this.fontScale));
         this.drawPropRow = Math.max(32, (int)(82.0f * this.fontScale));
         this.drawPropGapX = Math.max(6, (int)(16.0f * this.fontScale));
         this.drawPropGapY = Math.max(4, (int)(12.0f * this.fontScale));
-        this.drawPropColW = Math.max(72, (this.getPropertyAreaWidth() - this.drawPropGapX) / 2);
+        int propertyAreaW = this.getPropertyAreaWidth();
+        this.drawPropColumns = propertyAreaW >= 360 ? 2 : 1;
+        int totalGap = this.drawPropGapX * (this.drawPropColumns - 1);
+        this.drawPropColW = Math.max(116, (propertyAreaW - totalGap) / this.drawPropColumns);
         this.panelX = (this.width - this.drawW) / 2;
         this.panelY = (this.height - this.drawH) / 2;
+        this.clampPropertyScroll();
     }
 
     // ===== STATE REFRESH =====
@@ -313,59 +321,63 @@ extends Screen {
             return true;
         }
         // Each property card exposes both normal upgrades and the negative modify flow, so the click handler checks every property control pair each frame.
-        for (i = 0; i < DomainMasteryProperties.values().length; ++i) {
-            if (this.isInRect(mx, my, this.getPlusBtnBounds(i))) {
+        boolean propertyViewportClick = this.isInPropertyViewport(mx, my);
+        if (propertyViewportClick) {
+            for (i = 0; i < DomainMasteryProperties.values().length; ++i) {
+                if (!this.shouldShowPropertyCard(i)) continue;
+                if (this.isInRect(mx, my, this.getPlusBtnBounds(i))) {
+                    if (this.masteryMutationLocked) {
+                        this.playUiLockSound();
+                        this.sendMutationLockMessage();
+                    } else if (this.isNegativeProperty(i) && this.canNegativeIncreaseProperty(i)) {
+                        this.negativeIncrease(i);
+                        this.playUpgradeSound();
+                    } else if (this.canUpgradeProperty(i)) {
+                        this.upgradeProperty(i);
+                        this.playUpgradeSound();
+                    } else {
+                        this.playUiLockSound();
+                    }
+                    return true;
+                }
+                if (!this.isInRect(mx, my, this.getMinusBtnBounds(i))) continue;
                 if (this.masteryMutationLocked) {
                     this.playUiLockSound();
                     this.sendMutationLockMessage();
-                } else if (this.isNegativeProperty(i) && this.canNegativeIncreaseProperty(i)) {
-                    this.negativeIncrease(i);
-                    this.playUpgradeSound();
-                } else if (this.canUpgradeProperty(i)) {
-                    this.upgradeProperty(i);
-                    this.playUpgradeSound();
+                } else if (this.canRefundProperty(i)) {
+                    this.refundProperty(i);
+                    this.playRefundSound();
+                } else if (this.canNegativeDecreaseProperty(i)) {
+                    this.negativeDecrease(i);
+                    this.playRefundSound();
                 } else {
                     this.playUiLockSound();
                 }
                 return true;
             }
-            if (!this.isInRect(mx, my, this.getMinusBtnBounds(i))) continue;
-            if (this.masteryMutationLocked) {
-                this.playUiLockSound();
-                this.sendMutationLockMessage();
-            } else if (this.canRefundProperty(i)) {
-                this.refundProperty(i);
-                this.playRefundSound();
-            } else if (this.canNegativeDecreaseProperty(i)) {
-                this.negativeDecrease(i);
-                this.playRefundSound();
-            } else {
-                this.playUiLockSound();
-            }
-            return true;
-        }
-        if (this.shouldShowSukunaSureHitOption() && this.isInRect(mx, my, this.getSukunaSureHitBtnBounds())) {
-            if (this.masteryMutationLocked) {
-                this.playUiLockSound();
-                this.sendMutationLockMessage();
-            } else if (this.isInRect(mx, my, this.getSukunaSureHitSealBtnBounds())) {
-                if (this.isSukunaSureHitUnlocked()) {
-                    this.buySukunaSureHit();
-                    this.playRefundSound();
+            if (this.shouldShowSukunaSureHitOption() && this.isInRect(mx, my, this.getSukunaSureHitBtnBounds())) {
+                if (this.masteryMutationLocked) {
+                    this.playUiLockSound();
+                    this.sendMutationLockMessage();
+                } else if (this.isInRect(mx, my, this.getSukunaSureHitSealBtnBounds())) {
+                    if (this.isSukunaSureHitUnlocked()) {
+                        this.buySukunaSureHit();
+                        this.playRefundSound();
+                    } else {
+                        this.playUiLockSound();
+                    }
+                } else if (this.isInRect(mx, my, this.getSukunaSureHitForgeBtnBounds())) {
+                    if (this.canBuySukunaSureHit()) {
+                        this.buySukunaSureHit();
+                        this.playUpgradeSound();
+                    } else {
+                        this.playUiLockSound();
+                    }
                 } else {
                     this.playUiLockSound();
                 }
-            } else if (this.isInRect(mx, my, this.getSukunaSureHitForgeBtnBounds())) {
-                if (this.canBuySukunaSureHit()) {
-                    this.buySukunaSureHit();
-                    this.playUpgradeSound();
-                } else {
-                    this.playUiLockSound();
-                }
-            } else {
-                this.playUiLockSound();
+                return true;
             }
-            return true;
         }
         if (this.isInRect(mx, my, this.getResetBtnBounds())) {
             if (this.masteryMutationLocked) {
@@ -396,6 +408,17 @@ extends Screen {
      */
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
         return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+    }
+
+    public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
+        this.computeResponsiveLayout();
+        if (this.getMaxPropertyScroll() > 0 && this.isInPropertyViewport((float)mouseX, (float)mouseY)) {
+            double step = Math.max(18.0D, this.drawPropRow * 0.55D);
+            this.propertyScroll -= delta * step;
+            this.clampPropertyScroll();
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, delta);
     }
 
     /**
@@ -433,13 +456,19 @@ extends Screen {
         }
         this.hoveredReset = this.isInRect(mx, my, this.getResetBtnBounds());
         this.hoveredClose = this.isInRect(mx, my, this.getCloseBtnBounds());
-        this.hoveredSukunaSureHit = this.shouldShowSukunaSureHitOption() && this.isInRect(mx, my, this.getSukunaSureHitBtnBounds());
+        boolean inPropertyViewport = this.isInPropertyViewport(mx, my);
+        this.hoveredSukunaSureHit = inPropertyViewport && this.shouldShowSukunaSureHitOption() && this.isInRect(mx, my, this.getSukunaSureHitBtnBounds());
         // Locked hover tracking allows the screen to show an explanation tooltip even when the underlying action cannot be executed.
         this.hoveredMutationControl = this.masteryMutationLocked && (this.hoveredFormIdx >= 0 || this.hoveredReset || this.hoveredSukunaSureHit);
         this.hoveredPropIdx = -1;
         for (i = 0; i < DomainMasteryProperties.values().length; ++i) {
-            this.hoveredPlus[i] = this.isInRect(mx, my, this.getPlusBtnBounds(i));
-            this.hoveredMinus[i] = this.isInRect(mx, my, this.getMinusBtnBounds(i));
+            if (!this.shouldShowPropertyCard(i)) {
+                this.hoveredPlus[i] = false;
+                this.hoveredMinus[i] = false;
+                continue;
+            }
+            this.hoveredPlus[i] = inPropertyViewport && this.isInRect(mx, my, this.getPlusBtnBounds(i));
+            this.hoveredMinus[i] = inPropertyViewport && this.isInRect(mx, my, this.getMinusBtnBounds(i));
             if (!this.hoveredPlus[i] && !this.hoveredMinus[i]) continue;
             this.hoveredPropIdx = i;
             if (!this.masteryMutationLocked) continue;
@@ -489,16 +518,21 @@ extends Screen {
         graphics.fill(this.panelX, this.panelY + this.drawH - this.drawFooterH, this.panelX + this.drawW, this.panelY + this.drawH - this.drawFooterH + 1, argb((int)(this.openAnim * 62.0f), UI_BLUE));
         int gridSep = argb((int)(this.openAnim * 26.0f), UI_BLUE);
         int propStartX = this.getPropertyStartX();
-        int propStartY = this.getPropertyStartY();
-        int propGridW = this.drawPropColW * 2 + this.drawPropGapX;
-        int visibleRows = this.shouldShowSukunaSureHitOption() ? 5 : 5;
-        int propGridH = this.drawPropRow * visibleRows + this.drawPropGapY * (visibleRows - 1);
-        for (int i = 1; i <= 4; ++i) {
+        int propStartY = this.getPropertyViewportTop();
+        int propGridW = this.drawPropColW * this.getPropertyColumns() + this.drawPropGapX * (this.getPropertyColumns() - 1);
+        int propGridBottom = this.getPropertyViewportBottom();
+        int visibleRows = Math.max(1, this.getPropertyContentRows());
+        for (int i = 1; i < visibleRows; ++i) {
             int lineY = propStartY + i * this.drawPropRow + (i - 1) * this.drawPropGapY + this.drawPropGapY / 2;
+            if (lineY >= propGridBottom) {
+                break;
+            }
             graphics.fill(propStartX, lineY, propStartX + propGridW, lineY + 1, gridSep);
         }
-        int midX = propStartX + this.drawPropColW + this.drawPropGapX / 2;
-        graphics.fill(midX, propStartY, midX + 1, propStartY + propGridH, gridSep);
+        if (this.getPropertyColumns() > 1) {
+            int midX = propStartX + this.drawPropColW + this.drawPropGapX / 2;
+            graphics.fill(midX, propStartY, midX + 1, propGridBottom, gridSep);
+        }
     }
 
     // ===== HEADER AND FORM RENDERING =====
@@ -811,13 +845,21 @@ extends Screen {
 
     // ===== PROPERTY CARD RENDERING =====
     private void drawPropertiesGrid(GuiGraphics g, int mx, int my) {
+        this.clampPropertyScroll();
         Font font = this.font;
         DomainMasteryProperties[] props = DomainMasteryProperties.values();
         int masteryLevel = this.getDomainMasteryLevel();
         int propStartX = this.getPropertyStartX();
         int propStartY = this.getPropertyStartY();
+        int columns = this.getPropertyColumns();
+        int clipTop = this.getPropertyViewportTop();
+        int clipBottom = this.getPropertyViewportBottom();
+        if (clipBottom <= clipTop) {
+            return;
+        }
         int a = (int)(this.openAnim * 255.0f);
         this.hoveredPropIdx = -1;
+        boolean mouseInViewport = this.isInPropertyViewport(mx, my);
         int pipH = Math.max(2, (int)(this.fontScale * 5.0f));
         int cardHeaderY = Math.max(6, (int)(this.fontScale * 7.0f));
         int iconPad = Math.max(5, (int)(this.fontScale * 8.0f));
@@ -831,23 +873,31 @@ extends Screen {
         int headerToBarGap = Math.max(7, (int)(this.fontScale * 8.0f));
         int barToValueGap = Math.max(7, (int)(this.fontScale * 8.0f));
         int valueBottomPad = Math.max(3, (int)(this.fontScale * 4.0f));
-        for (int i = 0; i < props.length; ++i) {
+        g.enableScissor(this.panelX + 1, clipTop, this.panelX + this.drawW - 1, clipBottom);
+        List<Integer> visibleProperties = this.visiblePropertyIndices();
+        for (int slot = 0; slot < visibleProperties.size(); ++slot) {
             int statColor;
             Object statText;
             String lvlText;
             boolean isHovered;
-            int row = i / 2;
-            int col = i % 2;
+            int i = visibleProperties.get(slot);
+            int row = slot / columns;
+            int col = slot % columns;
             int px = propStartX + col * (this.drawPropColW + this.drawPropGapX);
             int py = propStartY + row * (this.drawPropRow + this.drawPropGapY);
+            if (py + this.drawPropRow < clipTop || py > clipBottom) {
+                continue;
+            }
             DomainMasteryProperties prop = props[i];
             int propLevel = this.getPropertyLevel(prop);
             int effectiveLevel = this.getEffectivePropertyLevel(prop);
             boolean negativeActive = this.isNegativeProperty(i);
+            boolean disabledByRule = !this.isPropertyEnabled(prop);
             boolean locked = prop.isLocked(masteryLevel);
+            boolean cardDisabled = locked || disabledByRule;
             int propColor = this.getPropertyColor(i);
             ItemStack propItem = this.getPropertyItem(i);
-            boolean bl = isHovered = mx >= px && mx < px + this.drawPropColW && my >= py && my < py + this.drawPropRow;
+            boolean bl = isHovered = mouseInViewport && mx >= px && mx < px + this.drawPropColW && my >= py && my < py + this.drawPropRow;
             if (isHovered) {
                 this.hoveredPropIdx = i;
             }
@@ -855,13 +905,13 @@ extends Screen {
             int cardTop = py + cardPad;
             int cardRight = px + this.drawPropColW - cardPad;
             int cardBottom = py + this.drawPropRow - cardPad;
-            int cardTopColor = locked ? 0x0A0F1A : (isHovered ? blend(propColor, UI_ROW_HOVER, 0.18f) : blend(propColor, UI_ROW_HOVER, 0.08f));
-            int cardBottomColor = locked ? 0x050812 : UI_ROW;
+            int cardTopColor = cardDisabled ? 0x0A0F1A : (isHovered ? blend(propColor, UI_ROW_HOVER, 0.18f) : blend(propColor, UI_ROW_HOVER, 0.08f));
+            int cardBottomColor = cardDisabled ? 0x050812 : UI_ROW;
             this.fillVerticalGradient(g, cardLeft, cardTop, cardRight, cardBottom, argb((int)(this.openAnim * (isHovered ? 238.0f : 214.0f)), cardTopColor), argb((int)(this.openAnim * (isHovered ? 218.0f : 194.0f)), cardBottomColor));
-            int stripCol = argb(locked ? (int)(a * 0.34f) : a, propColor);
+            int stripCol = argb(cardDisabled ? (int)(a * 0.34f) : a, propColor);
             g.fill(cardLeft, cardTop, cardLeft + stripW, cardBottom, stripCol);
             g.fill(cardLeft, cardTop, cardRight, cardTop + 1, argb((int)(this.openAnim * (isHovered ? 150.0f : 82.0f)), propColor));
-            if (isHovered && !locked) {
+            if (isHovered && !cardDisabled) {
                 g.fill(cardLeft + stripW, cardBottom - 1, cardRight, cardBottom, argb((int)(this.openAnim * 76.0f), propColor));
             }
             int[] minusBounds = this.getMinusBtnBounds(i);
@@ -880,8 +930,8 @@ extends Screen {
             int headerMaxW = Math.max(24, headerRight - contentLeft);
             int valueMaxW = Math.max(24, contentRight - (px + iconPad));
             String name = this.getShortName(i);
-            int nameCol = locked ? argb((int)(this.openAnim * 96.0f), UI_TEXT_MID) : argb((int)(this.openAnim * 255.0f), UI_TEXT);
-            String tagline = this.getPropertyTagline(i);
+            int nameCol = cardDisabled ? argb((int)(this.openAnim * 96.0f), UI_TEXT_MID) : argb((int)(this.openAnim * 255.0f), UI_TEXT);
+            String tagline = disabledByRule ? "Disabled by gamerule" : this.getPropertyTagline(i);
             float nameScale = this.resolveFittedTextScale(font, name, headerMaxW, 1.0f, 0.7f);
             int nameLineH = this.getScaledTextHeight(font, nameScale);
             float tagScale = this.resolveFittedTextScale(font, tagline, headerMaxW, 0.92f, 0.62f);
@@ -890,9 +940,12 @@ extends Screen {
             this.drawScaledForegroundText(g, font, name, contentLeft, headerTextY, nameCol, nameScale);
             this.drawScaledForegroundText(g, font, tagline, contentLeft, taglineY, argb((int)(this.openAnim * 176.0f), UI_TEXT_MID), tagScale);
             String string = lvlText = negativeActive ? String.valueOf(effectiveLevel) : propLevel + "/" + prop.getMaxLevel();
-            int lvlCol = negativeActive ? argb((int)(this.openAnim * 255.0f), UI_RED) : (propLevel > 0 ? argb((int)(this.openAnim * 255.0f), UI_GOLD) : argb((int)(this.openAnim * 112.0f), UI_TEXT_MID));
+            int lvlCol = disabledByRule ? argb((int)(this.openAnim * 150.0f), UI_TEXT_DIM) : (negativeActive ? argb((int)(this.openAnim * 255.0f), UI_RED) : (propLevel > 0 ? argb((int)(this.openAnim * 255.0f), UI_GOLD) : argb((int)(this.openAnim * 112.0f), UI_TEXT_MID)));
             this.drawRightAlignedFittedForegroundText(g, font, lvlText, headerRight, headerTextY, lvlCol, Math.max(22, controlLaneW - Math.max(6, (int)(this.fontScale * 6.0f))), 0.92f, 0.7f);
-            if (locked) {
+            if (disabledByRule) {
+                statText = propLevel > 0 || negativeActive ? "Disabled (stored)" : "Disabled";
+                statColor = argb((int)(this.openAnim * 220.0f), UI_TEXT_DIM);
+            } else if (locked) {
                 statText = "Unlock Lv." + prop.unlockLevel();
                 statColor = argb((int)(this.openAnim * 255.0f), UI_RED);
             } else if (negativeActive) {
@@ -930,7 +983,7 @@ extends Screen {
                 g.fill(segStart + 1, pipY, segEnd - 1, pipY + pipH, pipCol);
             }
             this.drawScaledForegroundText(g, font, (String)statText, px + iconPad, statY, statColor, statScale);
-            if (locked) {
+            if (cardDisabled) {
                 g.fill(px + cardPad, py + cardPad, px + this.drawPropColW - cardPad, py + this.drawPropRow - cardPad, (int)(this.openAnim * 24.0f) << 24 | 0);
             }
             if (locked) continue;
@@ -962,6 +1015,8 @@ extends Screen {
             this.drawPropertyControlButton(g, pbx, pby, pbw, pbh, disabledBg, argb((int)((float)a * 0.3f), UI_TEXT_DIM), true);
         }
         this.drawSukunaSureHitOption(g);
+        g.disableScissor();
+        this.drawPropertyScrollbar(g);
     }
 
     /**
@@ -975,9 +1030,10 @@ extends Screen {
         DomainMasteryProperties prop = DomainMasteryProperties.values()[this.hoveredPropIdx];
         int masteryLevel = this.getDomainMasteryLevel();
         boolean locked = prop.isLocked(masteryLevel);
+        boolean disabledByRule = !this.isPropertyEnabled(prop);
         String name = this.getPropertyDisplayName(prop);
-        StringBuilder descBuilder = new StringBuilder((String)(locked ? "Locked until Domain Mastery Lv." + prop.unlockLevel() : this.getPropertyDescription(prop)));
-        if (!locked && prop.supportsNegativeModify()) {
+        StringBuilder descBuilder = new StringBuilder((String)(disabledByRule ? "Disabled by gamerule. Stored levels are kept, runtime effects are neutral, and refund/negative-clear actions remain available." : (locked ? "Locked until Domain Mastery Lv." + prop.unlockLevel() : this.getPropertyDescription(prop))));
+        if (!disabledByRule && !locked && prop.supportsNegativeModify()) {
             if (this.isNegativeProperty(this.hoveredPropIdx)) {
                 descBuilder.append("\nNegative Modify active - current ").append(prop.formatNegativeValue(Math.abs(this.getEffectivePropertyLevel(prop)))).append("\nPress [+] to move back toward 0");
             } else if (this.getPropertyLevel(prop) > 0) {
@@ -1089,6 +1145,9 @@ extends Screen {
     }
 
     private int adjustedEffectiveLevel(DomainMasteryProperties prop, DomainMasteryProperties changedProp, int deltaLevel) {
+        if (!this.isPropertyEnabled(prop)) {
+            return 0;
+        }
         int level = this.getEffectivePropertyLevel(prop);
         if (prop == changedProp) {
             level += deltaLevel;
@@ -1312,8 +1371,13 @@ extends Screen {
     private int[] getPlusBtnBounds(int i) {
         int propStartX = this.getPropertyStartX();
         int propStartY = this.getPropertyStartY();
-        int row = i / 2;
-        int col = i % 2;
+        int columns = this.getPropertyColumns();
+        int slot = this.getVisiblePropertySlot(i);
+        if (slot < 0) {
+            return new int[]{-10000, -10000, 0, 0};
+        }
+        int row = slot / columns;
+        int col = slot % columns;
         int px = propStartX + col * (this.drawPropColW + this.drawPropGapX);
         int py = propStartY + row * (this.drawPropRow + this.drawPropGapY);
         int btnW = Math.max(12, (int)(this.fontScale * 18.0f));
@@ -1331,8 +1395,13 @@ extends Screen {
     private int[] getMinusBtnBounds(int i) {
         int propStartX = this.getPropertyStartX();
         int propStartY = this.getPropertyStartY();
-        int row = i / 2;
-        int col = i % 2;
+        int columns = this.getPropertyColumns();
+        int slot = this.getVisiblePropertySlot(i);
+        if (slot < 0) {
+            return new int[]{-10000, -10000, 0, 0};
+        }
+        int row = slot / columns;
+        int col = slot % columns;
         int px = propStartX + col * (this.drawPropColW + this.drawPropGapX);
         int py = propStartY + row * (this.drawPropRow + this.drawPropGapY);
         int btnW = Math.max(12, (int)(this.fontScale * 18.0f));
@@ -1354,8 +1423,10 @@ extends Screen {
 
     private int[] getSukunaSureHitBtnBounds() {
         int propStartX = this.getPropertyStartX();
-        int row = 4;
-        int col = 1;
+        int columns = this.getPropertyColumns();
+        int optionIndex = this.visiblePropertyIndices().size();
+        int row = optionIndex / columns;
+        int col = optionIndex % columns;
         int x = propStartX + col * (this.drawPropColW + this.drawPropGapX);
         int y = this.getPropertyStartY() + row * (this.drawPropRow + this.drawPropGapY);
         return new int[]{x, y, this.drawPropColW, this.drawPropRow};
@@ -1418,8 +1489,7 @@ extends Screen {
 
     // ===== TEXT AND ITEM HELPERS =====
     private float normalizeReadableTextScale(float scale) {
-        float floor = Math.min(1.0f, this.fontScale + 0.16f);
-        return Math.max(scale, floor);
+        return Math.max(0.01f, scale);
     }
 
     private float resolveFittedTextScale(Font font, String text, int maxWidth, float maxScale, float minScale) {
@@ -1436,7 +1506,10 @@ extends Screen {
             return maxScale;
         }
         float fittedScale = (float)maxWidth / (float)rawWidth;
-        return Math.max(minScale, Math.min(maxScale, fittedScale));
+        if (rawWidth * minScale <= maxWidth) {
+            return Math.max(minScale, Math.min(maxScale, fittedScale));
+        }
+        return Math.max(0.01f, Math.min(maxScale, fittedScale));
     }
 
     private float resolveTooltipScale(int rawWidth, int rawHeight) {
@@ -1804,6 +1877,9 @@ extends Screen {
         if (mc.player == null) {
             return false;
         }
+        if (!AddonGameRules.clientDomainMasteryCleaveCovenant(mc.level)) {
+            return false;
+        }
         try {
             return mc.player.getCapability(DomainMasteryCapabilityProvider.DOMAIN_MASTERY_CAPABILITY, null).resolve().map(DomainMasteryData::canShowSukunaIncompleteSureHit).orElse(false);
         }
@@ -1828,6 +1904,9 @@ extends Screen {
     private boolean canBuySukunaSureHit() {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null) {
+            return false;
+        }
+        if (!AddonGameRules.clientDomainMasteryCleaveCovenant(mc.level)) {
             return false;
         }
         try {
@@ -1948,6 +2027,9 @@ extends Screen {
      * @return true when can set negative property succeeds; otherwise false.
      */
     private boolean canSetNegativeProperty(DomainMasteryProperties prop) {
+        if (!this.isPropertyEnabled(prop)) {
+            return false;
+        }
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null) {
             return false;
@@ -1967,7 +2049,7 @@ extends Screen {
      */
     private boolean canUpgradeProperty(int propIdx) {
         DomainMasteryProperties prop = DomainMasteryProperties.values()[propIdx];
-        return !prop.isLocked(this.getDomainMasteryLevel()) && !this.isNegativeProperty(propIdx) && this.getPropertyLevel(prop) < prop.getMaxLevel() && this.getDomainPropertyPoints() >= prop.getPointCost();
+        return this.isPropertyEnabled(prop) && !prop.isLocked(this.getDomainMasteryLevel()) && !this.isNegativeProperty(propIdx) && this.getPropertyLevel(prop) < prop.getMaxLevel() && this.getDomainPropertyPoints() >= prop.getPointCost();
     }
 
     /**
@@ -1988,7 +2070,7 @@ extends Screen {
     private boolean canNegativeDecreaseProperty(int propIdx) {
         DomainMasteryProperties prop = DomainMasteryProperties.values()[propIdx];
         int effectiveLevel = this.getEffectivePropertyLevel(prop);
-        return prop.supportsNegativeModify() && this.getDomainMasteryLevel() >= 5 && this.getPropertyLevel(prop) <= 0 && this.canSetNegativeProperty(prop) && (!this.isNegativeProperty(propIdx) || effectiveLevel > -5);
+        return this.isPropertyEnabled(prop) && prop.supportsNegativeModify() && this.getDomainMasteryLevel() >= 5 && this.getPropertyLevel(prop) <= 0 && this.canSetNegativeProperty(prop) && (!this.isNegativeProperty(propIdx) || effectiveLevel > -5);
     }
 
     /**
@@ -2263,7 +2345,109 @@ extends Screen {
      * @return the resolved property start y.
      */
     private int getPropertyStartY() {
+        return this.getPropertyViewportTop() - (int)Math.round(this.propertyScroll);
+    }
+
+    private int getPropertyViewportTop() {
         return this.panelY + this.drawHeaderH + Math.max(4, (int)(this.fontScale * 10.0f));
+    }
+
+    private int getPropertyViewportBottom() {
+        int bottom = this.panelY + this.drawH - this.drawFooterH - Math.max(4, (int)(this.fontScale * 8.0f));
+        return Math.max(this.getPropertyViewportTop(), bottom);
+    }
+
+    private int getPropertyViewportHeight() {
+        return Math.max(0, this.getPropertyViewportBottom() - this.getPropertyViewportTop());
+    }
+
+    private int getPropertyColumns() {
+        return Math.max(1, this.drawPropColumns);
+    }
+
+    private List<Integer> visiblePropertyIndices() {
+        ArrayList<Integer> out = new ArrayList<>();
+        DomainMasteryProperties[] props = DomainMasteryProperties.values();
+        for (int i = 0; i < props.length; i++) {
+            if (this.shouldShowPropertyCard(i)) {
+                out.add(i);
+            }
+        }
+        return out;
+    }
+
+    private boolean shouldShowPropertyCard(int propIdx) {
+        DomainMasteryProperties[] props = DomainMasteryProperties.values();
+        if (propIdx < 0 || propIdx >= props.length) {
+            return false;
+        }
+        DomainMasteryProperties prop = props[propIdx];
+        if (this.isPropertyEnabled(prop)) {
+            return true;
+        }
+        return this.getPropertyLevel(prop) > 0 || this.isNegativeProperty(propIdx);
+    }
+
+    private int getVisiblePropertySlot(int propIdx) {
+        List<Integer> visible = this.visiblePropertyIndices();
+        for (int i = 0; i < visible.size(); i++) {
+            if (visible.get(i) == propIdx) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private int getPropertyContentRows() {
+        int count = this.visiblePropertyIndices().size() + (this.shouldShowSukunaSureHitOption() ? 1 : 0);
+        return Math.max(1, (count + this.getPropertyColumns() - 1) / this.getPropertyColumns());
+    }
+
+    private int getPropertyContentHeight() {
+        int rows = this.getPropertyContentRows();
+        return rows * this.drawPropRow + Math.max(0, rows - 1) * this.drawPropGapY;
+    }
+
+    private int getMaxPropertyScroll() {
+        return Math.max(0, this.getPropertyContentHeight() - this.getPropertyViewportHeight());
+    }
+
+    private void clampPropertyScroll() {
+        int max = this.getMaxPropertyScroll();
+        if (this.propertyScroll < 0.0D) {
+            this.propertyScroll = 0.0D;
+        } else if (this.propertyScroll > max) {
+            this.propertyScroll = max;
+        }
+    }
+
+    private boolean isPropertyEnabled(DomainMasteryProperties prop) {
+        Minecraft mc = Minecraft.getInstance();
+        return mc == null || AddonGameRules.clientDomainMasteryProperty(mc.level, prop);
+    }
+
+    private boolean isInPropertyViewport(float mx, float my) {
+        return mx >= this.panelX && mx < this.panelX + this.drawW
+                && my >= this.getPropertyViewportTop() && my < this.getPropertyViewportBottom();
+    }
+
+    private void drawPropertyScrollbar(GuiGraphics g) {
+        int max = this.getMaxPropertyScroll();
+        if (max <= 0) {
+            return;
+        }
+        int top = this.getPropertyViewportTop();
+        int bottom = this.getPropertyViewportBottom();
+        int viewportH = Math.max(1, bottom - top);
+        int contentH = Math.max(viewportH, this.getPropertyContentHeight());
+        int trackW = Math.max(2, (int)(3.0f * this.fontScale));
+        int trackX = this.panelX + this.drawW - Math.max(7, (int)(9.0f * this.fontScale));
+        g.fill(trackX, top, trackX + trackW, bottom, argb((int)(this.openAnim * 72.0f), 0x02040A));
+        int thumbH = Math.max(14, viewportH * viewportH / contentH);
+        int thumbY = top + Math.round((viewportH - thumbH) * (float)(this.propertyScroll / Math.max(1.0D, max)));
+        this.fillVerticalGradient(g, trackX - 1, thumbY, trackX + trackW + 1, thumbY + thumbH,
+                argb((int)(this.openAnim * 210.0f), UI_BLUE),
+                argb((int)(this.openAnim * 190.0f), UI_GOLD));
     }
 }
 

@@ -260,6 +260,8 @@ public class DomainExpireBarrierFixMixin {
         nbt.remove("jjkbrp_domain_grace_ticks");
         nbt.remove("jjkbrp_domain_just_opened");
         nbt.remove("jjkbrp_open_cancelled");
+        nbt.remove("jjkbrp_open_out_of_range_ticks");
+        nbt.remove("jjkbrp_incomplete_out_of_range_ticks");
         nbt.remove("jjkbrp_domain_archetype");
         nbt.remove("jjkbrp_domain_id_runtime");
         nbt.remove("jjkbrp_radius_multiplier");
@@ -288,7 +290,7 @@ public class DomainExpireBarrierFixMixin {
         } else {
             nbt.remove("jjkbrp_force_closed_cleanup");
         }
-        if (AddonGameRules.domainPropertyEffects(caster) && caster instanceof Player) {
+        if (AddonGameRules.domainPropertyEffects(caster) && AddonGameRules.domainMasteryProperty(caster, DomainMasteryProperties.RCT_HEAL_BOOST) && caster instanceof Player) {
             Player player = (Player)caster;
             player.getCapability(DomainMasteryCapabilityProvider.DOMAIN_MASTERY_CAPABILITY, null).ifPresent(data -> {
                 if (data.getPropertyLevel(DomainMasteryProperties.RCT_HEAL_BOOST) >= DomainMasteryProperties.RCT_HEAL_BOOST.getMaxLevel()) {
@@ -380,6 +382,8 @@ public class DomainExpireBarrierFixMixin {
         nbt.remove("jjkbrp_was_domain_defeated");
         nbt.remove("jjkbrp_open_cancelled");
         nbt.remove("jjkbrp_incomplete_cancelled");
+        nbt.remove("jjkbrp_open_out_of_range_ticks");
+        nbt.remove("jjkbrp_incomplete_out_of_range_ticks");
         nbt.remove("jjkbrp_force_closed_cleanup");
     }
 

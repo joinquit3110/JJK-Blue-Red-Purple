@@ -16,7 +16,9 @@ public enum LimbType {
     /** Right leg slot used for movement and jump penalties. */
     RIGHT_LEG("right_leg", 3),
     /** Head slot used for fatal sever logic and near-death interactions. */
-    HEAD("head", 4);
+    HEAD("head", 4),
+    /** Torso slot; severable only via commands/explicit calls and never auto-selected or fatal. */
+    BODY("body", 5);
 
     // ===== STORED IDENTIFIERS =====
 

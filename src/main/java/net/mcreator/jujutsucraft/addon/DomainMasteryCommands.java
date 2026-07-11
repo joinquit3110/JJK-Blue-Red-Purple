@@ -141,6 +141,10 @@ public class DomainMasteryCommands {
             ((CommandSourceStack)ctx.getSource()).sendFailure((Component)DomainMasteryCommands.text("\u00d7 Unknown property: " + propName + "  \u2502  Valid: ce_drain, bf_chance, rct_heal, blind, slow, duration, radius, barrier_power", ChatFormatting.RED));
             return 0;
         }
+        if (level > 0 && !AddonGameRules.domainMasteryProperty(player, prop)) {
+            ((CommandSourceStack)ctx.getSource()).sendFailure((Component)DomainMasteryCommands.text("\u00d7 " + prop.name() + " is disabled by gamerule", ChatFormatting.RED));
+            return 0;
+        }
         DomainMasteryProperties target = prop;
         DomainMasteryCommands.withData(player, data -> {
             data.setPropertyLevel(target, Math.max(0, Math.min(target.getMaxLevel(), level)));
@@ -169,6 +173,10 @@ public class DomainMasteryCommands {
         }
         if (prop == null || !prop.supportsNegativeModify()) {
             ((CommandSourceStack)ctx.getSource()).sendFailure((Component)DomainMasteryCommands.text("\u00d7 Negative property must be duration, radius, or barrier_power", ChatFormatting.RED));
+            return 0;
+        }
+        if (level < 0 && !AddonGameRules.domainMasteryProperty(player, prop)) {
+            ((CommandSourceStack)ctx.getSource()).sendFailure((Component)DomainMasteryCommands.text("\u00d7 " + prop.name() + " is disabled by gamerule", ChatFormatting.RED));
             return 0;
         }
         DomainMasteryProperties target = prop;
@@ -233,9 +241,10 @@ public class DomainMasteryCommands {
             for (DomainMasteryProperties p : DomainMasteryProperties.values()) {
                 int lvl = data.getEffectivePropertyLevel(p);
                 boolean locked = p.isLocked(data.getDomainMasteryLevel());
+                boolean disabled = !AddonGameRules.domainMasteryProperty(player, p);
                 Object valueText = lvl < 0 ? "debuff " + p.formatNegativeValue(Math.abs(lvl)) : p.formatLevelValue(lvl);
-                String row = "    " + (locked ? "\ud83d\udd12" : "\u2605") + " " + p.name().replace("_", " ") + " \u2502 " + String.valueOf(lvl < 0 ? Integer.valueOf(lvl) : lvl + "/" + p.getMaxLevel()) + " \u2502 " + (String)valueText + (String)(locked ? " \u2502 [Unlock at Lv." + p.unlockLevel() + "]" : "");
-                ((CommandSourceStack)ctx.getSource()).sendSuccess(() -> lvl > 0 ? DomainMasteryCommands.green(row) : (lvl < 0 ? DomainMasteryCommands.text(row, ChatFormatting.RED) : DomainMasteryCommands.dim(row)), false);
+                String row = "    " + (locked ? "\ud83d\udd12" : "\u2605") + " " + p.name().replace("_", " ") + " \u2502 " + String.valueOf(lvl < 0 ? Integer.valueOf(lvl) : lvl + "/" + p.getMaxLevel()) + " \u2502 " + (String)valueText + (String)(locked ? " \u2502 [Unlock at Lv." + p.unlockLevel() + "]" : "") + (String)(disabled ? " \u2502 [Disabled by gamerule]" : "");
+                ((CommandSourceStack)ctx.getSource()).sendSuccess(() -> disabled ? DomainMasteryCommands.dim(row) : (lvl > 0 ? DomainMasteryCommands.green(row) : (lvl < 0 ? DomainMasteryCommands.text(row, ChatFormatting.RED) : DomainMasteryCommands.dim(row))), false);
             }
             ((CommandSourceStack)ctx.getSource()).sendSuccess(() -> Component.empty(), false);
         });

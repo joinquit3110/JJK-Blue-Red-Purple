@@ -60,6 +60,8 @@ public abstract class DomainMasteryMixin {
     private static final ThreadLocal<CompoundTag> JJKBRP$maskedIncompleteRuntime = new ThreadLocal();
     @Unique
     private static final ThreadLocal<Boolean> JJKBRP$preserveDomainRemoval = ThreadLocal.withInitial(() -> Boolean.FALSE);
+    @Unique
+    private static final int JJKBRP$DOMAIN_LEASH_GRACE_TICKS = 60;
 
 
     // ===== INCOMPLETE ACTIVE-BEHAVIOR GATING =====
@@ -486,6 +488,7 @@ public abstract class DomainMasteryMixin {
             DomainMasteryMixin.applyPropertyEffects(world, caster);
         }
         DomainMasteryMixin.jjkbrp$applyIncompleteZoneOnlyBuff(caster);
+        DomainMasteryMixin.jjkbrp$applyCasterSustainCeCorrection(caster);
         // Closed/open shrine slash uses this call-site path. Special incomplete shrine enters for
         // mastery-radius outer accent particles; its slash is emitted by SureHitShrineFx.
         if (world instanceof ServerLevel
@@ -542,6 +545,9 @@ public abstract class DomainMasteryMixin {
     @Unique
     private static boolean jjkbrp$isSpecialSukunaIncompleteSureHit(LivingEntity caster) {
         if (!AddonGameRules.sukunaIncompleteSurehit(caster)) {
+            return false;
+        }
+        if (!AddonGameRules.domainMasteryCleaveCovenant(caster)) {
             return false;
         }
         if (!DomainAddonUtils.isActiveSukunaIncompleteShrine(caster)) {
@@ -1396,6 +1402,32 @@ public abstract class DomainMasteryMixin {
      */
 
     // ===== RANGE CANCEL GUARDS =====
+    @Unique
+    private static int jjkbrp$domainLeashGraceTicks(Player player) {
+        return AddonGameRules.nonNegativeInt(player, AddonGameRules.DOMAIN_LEASH_GRACE_TICKS, JJKBRP$DOMAIN_LEASH_GRACE_TICKS);
+    }
+
+    @Unique
+    private static void jjkbrp$syncDomainLeashHud(Player player, int form, int outTicks) {
+        if (!(player instanceof ServerPlayer serverPlayer)) {
+            return;
+        }
+        int graceTicks = DomainMasteryMixin.jjkbrp$domainLeashGraceTicks(player);
+        int remaining = Math.max(0, graceTicks - Math.max(0, outTicks) + 1);
+        if (!AddonGameRules.domainLeashHud(player.level())) {
+            ModNetworking.syncDomainLeashHud(serverPlayer, false, 0, Math.max(1, graceTicks), form);
+            return;
+        }
+        ModNetworking.syncDomainLeashHud(serverPlayer, remaining > 0, remaining, Math.max(1, graceTicks), form);
+    }
+
+    @Unique
+    private static void jjkbrp$clearDomainLeashHud(Player player) {
+        if (player instanceof ServerPlayer serverPlayer) {
+            ModNetworking.syncDomainLeashHud(serverPlayer, false, 0, Math.max(1, DomainMasteryMixin.jjkbrp$domainLeashGraceTicks(player)), 0);
+        }
+    }
+
     private static void checkOpenDomainRangeCancel(ServerLevel world, Player player) {
         double dz;
         long sinceContact;
@@ -1406,13 +1438,22 @@ public abstract class DomainMasteryMixin {
         }
         OpenVfxPreset preset = DomainMasteryMixin.presetForDomain(domainId);
         if (nbt.getBoolean("jjkbrp_domain_just_opened")) {
+            if (nbt.contains("jjkbrp_open_out_of_range_ticks")) {
+                DomainMasteryMixin.jjkbrp$clearDomainLeashHud(player);
+            }
             return;
         }
         if (nbt.contains("jjkbrp_domain_grace_ticks") && nbt.getInt("jjkbrp_domain_grace_ticks") > 0) {
+            if (nbt.contains("jjkbrp_open_out_of_range_ticks")) {
+                DomainMasteryMixin.jjkbrp$clearDomainLeashHud(player);
+            }
             return;
         }
         DomainMasteryMixin.jjkbrp$cacheOpenDomainCenter((LivingEntity)player);
         if (!nbt.contains("jjkbrp_open_domain_cx")) {
+            if (nbt.contains("jjkbrp_open_out_of_range_ticks")) {
+                DomainMasteryMixin.jjkbrp$clearDomainLeashHud(player);
+            }
             return;
         }
         Vec3 center = DomainAddonUtils.getOpenDomainCenter((Entity)player);
@@ -1428,12 +1469,25 @@ public abstract class DomainMasteryMixin {
         double horizontalDistSq = dx * dx + (dz = player.getZ() - cz) * dz;
         if (horizontalDistSq <= cancelRange * cancelRange) {
             nbt.putBoolean("jjkbrp_open_cancelled", false);
+            if (nbt.contains("jjkbrp_open_out_of_range_ticks")) {
+                DomainMasteryMixin.jjkbrp$clearDomainLeashHud(player);
+            }
+            nbt.remove("jjkbrp_open_out_of_range_ticks");
+            return;
+        }
+        int outTicks = nbt.getInt("jjkbrp_open_out_of_range_ticks") + 1;
+        nbt.putInt("jjkbrp_open_out_of_range_ticks", outTicks);
+        DomainMasteryMixin.jjkbrp$syncDomainLeashHud(player, DomainMasteryData.FORM_OPEN, outTicks);
+        if (outTicks <= DomainMasteryMixin.jjkbrp$domainLeashGraceTicks(player)) {
             return;
         }
         if (nbt.getBoolean("jjkbrp_open_cancelled")) {
+            DomainMasteryMixin.jjkbrp$clearDomainLeashHud(player);
             return;
         }
         nbt.putBoolean("jjkbrp_open_cancelled", true);
+        nbt.remove("jjkbrp_open_out_of_range_ticks");
+        DomainMasteryMixin.jjkbrp$clearDomainLeashHud(player);
         player.removeEffect((MobEffect)JujutsucraftModMobEffects.DOMAIN_EXPANSION.get());
         nbt.putBoolean("jjkbrp_open_form_active", false);
         nbt.remove("jjkbrp_open_domain_cx");
@@ -1480,12 +1534,21 @@ public abstract class DomainMasteryMixin {
         double dz;
         CompoundTag nbt = player.getPersistentData();
         if (nbt.getBoolean("jjkbrp_domain_just_opened")) {
+            if (nbt.contains("jjkbrp_incomplete_out_of_range_ticks")) {
+                DomainMasteryMixin.jjkbrp$clearDomainLeashHud(player);
+            }
             return;
         }
         if (nbt.contains("jjkbrp_domain_grace_ticks") && nbt.getInt("jjkbrp_domain_grace_ticks") > 0) {
+            if (nbt.contains("jjkbrp_incomplete_out_of_range_ticks")) {
+                DomainMasteryMixin.jjkbrp$clearDomainLeashHud(player);
+            }
             return;
         }
         if (!nbt.contains("x_pos_doma") && !nbt.contains("jjkbrp_caster_x_at_cast")) {
+            if (nbt.contains("jjkbrp_incomplete_out_of_range_ticks")) {
+                DomainMasteryMixin.jjkbrp$clearDomainLeashHud(player);
+            }
             return;
         }
         Vec3 center = DomainAddonUtils.getDomainCenter((Entity)player);
@@ -1496,12 +1559,25 @@ public abstract class DomainMasteryMixin {
         double horizontalDistSq = dx * dx + (dz = player.getZ() - center.z) * dz;
         if (horizontalDistSq <= cancelRange * cancelRange) {
             nbt.putBoolean("jjkbrp_incomplete_cancelled", false);
+            if (nbt.contains("jjkbrp_incomplete_out_of_range_ticks")) {
+                DomainMasteryMixin.jjkbrp$clearDomainLeashHud(player);
+            }
+            nbt.remove("jjkbrp_incomplete_out_of_range_ticks");
+            return;
+        }
+        int outTicks = nbt.getInt("jjkbrp_incomplete_out_of_range_ticks") + 1;
+        nbt.putInt("jjkbrp_incomplete_out_of_range_ticks", outTicks);
+        DomainMasteryMixin.jjkbrp$syncDomainLeashHud(player, DomainMasteryData.FORM_INCOMPLETE, outTicks);
+        if (outTicks <= DomainMasteryMixin.jjkbrp$domainLeashGraceTicks(player)) {
             return;
         }
         if (nbt.getBoolean("jjkbrp_incomplete_cancelled")) {
+            DomainMasteryMixin.jjkbrp$clearDomainLeashHud(player);
             return;
         }
         nbt.putBoolean("jjkbrp_incomplete_cancelled", true);
+        nbt.remove("jjkbrp_incomplete_out_of_range_ticks");
+        DomainMasteryMixin.jjkbrp$clearDomainLeashHud(player);
         player.removeEffect((MobEffect)JujutsucraftModMobEffects.DOMAIN_EXPANSION.get());
         // Zone-exit clears any persisted Fuga dust reward: zero dust_amount, clear the OVERLAY1/OVERLAY2
         // overlay (and sync it to the client), then remove the reward flag so the per-tick reconcile
@@ -1535,12 +1611,45 @@ public abstract class DomainMasteryMixin {
             return;
         }
         MobEffectInstance zone = caster.getEffect((MobEffect)JujutsucraftModMobEffects.ZONE.get());
-        if (zone == null || zone.getAmplifier() < 1 || zone.getDuration() <= 8) {
+        if (zone != null && zone.getAmplifier() >= 1) {
+            if (zone.getDuration() <= 8) {
+                DomainAddonUtils.setEffectDuration(zone, 30);
+            }
+        } else {
             caster.addEffect(new MobEffectInstance((MobEffect)JujutsucraftModMobEffects.ZONE.get(), 30, 1, false, false));
+            if (caster instanceof ServerPlayer) {
+                ServerPlayer player = (ServerPlayer)caster;
+                player.getCapability(JujutsucraftModVariables.PLAYER_VARIABLES_CAPABILITY, null).ifPresent(vars -> {
+                    vars.PlayerCursePowerChange -= 300.0D;
+                    vars.syncPlayerVariables((Entity)player);
+                });
+            }
         }
         if ((resistance = caster.getEffect(MobEffects.DAMAGE_RESISTANCE)) == null || resistance.getAmplifier() <= 0 && resistance.getDuration() <= 8) {
             caster.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 30, 0, false, false));
         }
+    }
+
+    private static void jjkbrp$applyCasterSustainCeCorrection(LivingEntity caster) {
+        if (!(caster instanceof ServerPlayer)) {
+            return;
+        }
+        ServerPlayer player = (ServerPlayer)caster;
+        if (!player.hasEffect((MobEffect)JujutsucraftModMobEffects.DOMAIN_EXPANSION.get()) || player.tickCount % 20 != 0) {
+            return;
+        }
+        double refund;
+        if (DomainAddonUtils.isIncompleteDomainState(caster)) {
+            refund = 8.0D;
+        } else if (DomainMasteryMixin.jjkbrp$isOpenDomainActive(caster)) {
+            refund = 6.0D;
+        } else {
+            refund = 3.0D;
+        }
+        player.getCapability(JujutsucraftModVariables.PLAYER_VARIABLES_CAPABILITY, null).ifPresent(vars -> {
+            vars.PlayerCursePowerChange += refund;
+            vars.syncPlayerVariables((Entity)player);
+        });
     }
 
     /**
@@ -1595,6 +1704,9 @@ public abstract class DomainMasteryMixin {
      */
     private static void applyVictimCEDrain(ServerLevel world, LivingEntity caster, DomainMasteryData data, Vec3 effectCenter, double effectRange) {
         double openDrainMultiplier;
+        if (!AddonGameRules.domainMasteryProperty(caster, DomainMasteryProperties.VICTIM_CE_DRAIN)) {
+            return;
+        }
         int lvl = data.getPropertyLevel(DomainMasteryProperties.VICTIM_CE_DRAIN);
         if (lvl <= 0 || world.getGameTime() % 10L != 0L) {
             return;
@@ -1622,6 +1734,10 @@ public abstract class DomainMasteryMixin {
      */
     private static void applyBFChanceBoost(LivingEntity caster, DomainMasteryData data) {
         // Each property effect reads its own invested mastery level and exits early when the player has not invested in that branch.
+        if (!AddonGameRules.domainMasteryProperty(caster, DomainMasteryProperties.BF_CHANCE_BOOST)) {
+            DomainAddonUtils.cleanupBFBoost(caster);
+            return;
+        }
         int lvl = data.getPropertyLevel(DomainMasteryProperties.BF_CHANCE_BOOST);
         CompoundTag nbt = caster.getPersistentData();
         if (lvl <= 0) {
@@ -1647,6 +1763,9 @@ public abstract class DomainMasteryMixin {
      * @param data persistent data container used by this helper.
      */
     private static void applyRCTHealBoost(LivingEntity caster, DomainMasteryData data) {
+        if (!AddonGameRules.domainMasteryProperty(caster, DomainMasteryProperties.RCT_HEAL_BOOST)) {
+            return;
+        }
         int lvl = data.getPropertyLevel(DomainMasteryProperties.RCT_HEAL_BOOST);
         if (lvl <= 0) {
             return;
@@ -1678,6 +1797,9 @@ public abstract class DomainMasteryMixin {
      * @param effectRange distance value used by this runtime calculation.
      */
     private static void applyBlindEffect(ServerLevel world, LivingEntity caster, DomainMasteryData data, Vec3 effectCenter, double effectRange) {
+        if (!AddonGameRules.domainMasteryProperty(caster, DomainMasteryProperties.BLIND_EFFECT)) {
+            return;
+        }
         int lvl = data.getPropertyLevel(DomainMasteryProperties.BLIND_EFFECT);
         if (lvl <= 0 || world.getGameTime() % 20L != 0L) {
             return;
@@ -1700,6 +1822,9 @@ public abstract class DomainMasteryMixin {
      * @param effectRange distance value used by this runtime calculation.
      */
     private static void applySlowEffect(ServerLevel world, LivingEntity caster, DomainMasteryData data, Vec3 effectCenter, double effectRange) {
+        if (!AddonGameRules.domainMasteryProperty(caster, DomainMasteryProperties.SLOW_EFFECT)) {
+            return;
+        }
         int lvl = data.getPropertyLevel(DomainMasteryProperties.SLOW_EFFECT);
         if (lvl <= 0 || world.getGameTime() % 20L != 0L) {
             return;

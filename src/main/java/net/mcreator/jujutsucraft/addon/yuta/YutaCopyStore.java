@@ -9,13 +9,20 @@ import java.util.Set;
 import java.util.UUID;
 import net.mcreator.jujutsucraft.addon.AddonGameRules;
 import net.mcreator.jujutsucraft.addon.ModItems;
+import net.mcreator.jujutsucraft.addon.ModNetworking;
+import net.mcreator.jujutsucraft.addon.logic.SlashVfxPolicy;
 import net.mcreator.jujutsucraft.addon.limb.LimbType;
+import net.mcreator.jujutsucraft.addon.limb.SeveredLimbEntity;
+import net.mcreator.jujutsucraft.addon.util.DomainAddonUtils;
+import net.mcreator.jujutsucraft.addon.util.SlashVfxEmitter;
 import net.mcreator.jujutsucraft.entity.Rika2Entity;
 import net.mcreator.jujutsucraft.entity.RikaEntity;
 import net.mcreator.jujutsucraft.init.JujutsucraftModItems;
 import net.mcreator.jujutsucraft.init.JujutsucraftModMobEffects;
 import net.mcreator.jujutsucraft.network.JujutsucraftModVariables;
 import net.mcreator.jujutsucraft.procedures.DomainActiveProcedure;
+import net.mcreator.jujutsucraft.procedures.KeyChangeTechniqueOnKeyPressedProcedure;
+import net.mcreator.jujutsucraft.procedures.LogicStartProcedure;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.sounds.SoundEvents;
@@ -41,6 +48,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.tags.TagKey;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.phys.AABB;
@@ -61,10 +69,24 @@ public final class YutaCopyStore {
     public static final String KEY_STORE = "jjkaddon_yuta_rika_copy_store";
     public static final String KEY_SELECTED = "selected_yuta_copied_technique";
     public static final String KEY_SELECTED_RECORD = "selected_yuta_copied_record_uuid";
+    public static final String KEY_SELECTED_COPY_MODE = "jjkaddon_yuta_copy_selected";
     public static final String KEY_SUREHIT_RECORD = "jjkaddon_yuta_surehit_record_uuid";
     public static final String KEY_SUREHIT_SKILL = "jjkaddon_yuta_surehit_skill";
     public static final String KEY_PURE_LOVE_CLEARED = "jjkaddon_yuta_pure_love_store_cleared";
     public static final String KEY_HAD_CURSE_LIFTED = "jjkaddon_yuta_had_curse_lifted";
+    public static final String KEY_COPY_RUNTIME_ACTIVE = "jjkaddon_yuta_copy_runtime_active";
+    public static final String KEY_COPY_RUNTIME_SKILL = "jjkaddon_yuta_copy_runtime_skill";
+    public static final String KEY_COPY_RUNTIME_TEXTBOX = "jjkaddon_yuta_copy_runtime_textbox";
+    public static final String KEY_COPY_RUNTIME_NAME = "jjkaddon_yuta_copy_runtime_name";
+    public static final String KEY_COPY_RUNTIME_COOLDOWN_UNTIL = "jjkaddon_yuta_copy_runtime_cooldown_until";
+    public static final String KEY_COPY_RUNTIME_COOLDOWN_MAX = "jjkaddon_yuta_copy_runtime_cooldown_max";
+    public static final String KEY_DOMAIN_SUREHIT_BRIDGE_ACTIVE = "jjkaddon_yuta_domain_surehit_bridge_active";
+    public static final String KEY_DOMAIN_SUREHIT_BRIDGE_TECHNIQUE = "jjkaddon_yuta_domain_surehit_bridge_technique";
+    public static final String KEY_DOMAIN_SUREHIT_BRIDGE_SKILL = "jjkaddon_yuta_domain_surehit_bridge_skill";
+    public static final String KEY_DOMAIN_SUREHIT_NO_CE_CHARGE = "jjkaddon_yuta_domain_surehit_no_ce_charge";
+    public static final int RIKA_TEXTBOX_BG = 0xFF7C3AED;
+    public static final int RIKA_TEXTBOX_TEXT = 0xFFFFFFFF;
+    public static final int YUTA_RIKA_SELECT_ID = 10;
     public static final String ITEM_MARKER = "jjkaddon_yuta_limb_copy_item";
     public static final String ITEM_SOURCE_UUID = "jjkaddon_source_uuid";
     public static final String ITEM_SOURCE_NAME = "jjkaddon_source_name";
@@ -77,6 +99,7 @@ public final class YutaCopyStore {
     public static final String ITEM_KIND = "jjkaddon_yuta_catalyst_kind";
     public static final String ITEM_SUCCESS_CHANCE = "jjkaddon_yuta_success_chance";
     public static final String ITEM_PLAYER_LIMB_PENDING = "jjkaddon_yuta_player_limb_pending";
+    public static final String ITEM_NPC_LIMB_SOURCE = "jjkaddon_yuta_npc_limb_source";
     public static final String DOMAIN_SWORD_MARKER = "jjkbrp_yuta_domain_sword";
     public static final String DOMAIN_SWORD_OWNER = "jjkbrp_yuta_domain_sword_owner";
     private static final String KEY_TEN_SHADOWS_PENDING_RECORD = "jjkaddon_yuta_ts_pending_record";
@@ -90,6 +113,7 @@ public final class YutaCopyStore {
     private static final double MIN_COPY_CE_COST = 120.0D;
     private static final double COPY_CE_COST_MULTIPLIER = 1.75D;
     private static final String KEY_COPY_COOLDOWN_UNTIL_PREFIX = "jjkaddon_yuta_copy_cooldown_until_";
+    private static final String KEY_CLAIMED_NPC_COPY_SOURCES = "jjkaddon_yuta_claimed_npc_copy_sources";
     private static final long JOIN_GRACE_TICKS = 100L;
     private static final String KEY_JOIN_TICK = "jjkaddon_yuta_join_tick";
     private static final Random RANDOM = new Random();
@@ -134,22 +158,58 @@ public final class YutaCopyStore {
     }
 
     public static ItemStack createLimbCopyItem(LivingEntity owner, String partName, double technique1, double technique2, boolean temporary) {
-        boolean hand = shouldCreateHand(owner, partName);
+        return createLimbCopyItem(owner, partName, technique1, technique2, temporary, UUID.randomUUID().toString(), null);
+    }
+
+    private static ItemStack createLimbCopyItem(LivingEntity owner, String partName, double technique1, double technique2, boolean temporary, String eventId, Boolean forceHand) {
+        boolean hand = forceHand != null ? forceHand.booleanValue() : shouldCreateHand(owner, partName);
+        String sourceUuid = owner.getUUID().toString();
+        String sourceName = owner.getName().getString();
+        ItemStack stack = createLimbCopyItemFromData(sourceUuid, sourceName, partName, technique1, technique2, temporary, eventId, hand, owner.getPersistentData().getBoolean(YutaFakePlayerEntity.KEY_FAKE));
+        return stack;
+    }
+
+    private static ItemStack createLimbCopyItemFromPending(ServerPlayer collector, CompoundTag pending, boolean hand) {
+        ItemStack stack = createLimbCopyItemFromData(
+                pending.getString("copy_" + ITEM_SOURCE_UUID),
+                pending.getString("copy_" + ITEM_SOURCE_NAME),
+                pending.getString("copy_" + ITEM_PART),
+                pending.getDouble("copy_" + ITEM_CT1),
+                pending.getDouble("copy_" + ITEM_CT2),
+                pending.getBoolean("copy_" + ITEM_TEMPORARY),
+                pending.getString("copy_" + ITEM_EVENT_ID),
+                hand,
+                pending.getBoolean("copy_jjkaddon_fake_source"));
+        CompoundTag tag = stack.getOrCreateTag();
+        if (pending.getBoolean("copy_" + ITEM_NPC_LIMB_SOURCE)) {
+            tag.putBoolean(ITEM_NPC_LIMB_SOURCE, true);
+            tag.putBoolean("jjkaddon_mob_kill_source", true);
+            tag.putInt(ITEM_USES, AddonGameRules.positiveInt(collector, AddonGameRules.YUTA_MOB_COPY_USES, MOB_COPY_USES));
+            appendUsesLore(stack, tag.getInt(ITEM_USES));
+        } else if (pending.contains("copy_" + ITEM_USES)) {
+            tag.putInt(ITEM_USES, pending.getInt("copy_" + ITEM_USES));
+            appendUsesLore(stack, tag.getInt(ITEM_USES));
+        }
+        return stack;
+    }
+
+    private static ItemStack createLimbCopyItemFromData(String sourceUuid, String sourceName, String partName,
+                                                       double technique1, double technique2, boolean temporary,
+                                                       String eventId, boolean hand, boolean fakeSource) {
         ItemStack stack = new ItemStack(hand ? ModItems.YUTA_HAND.get() : ModItems.YUTA_FINGER.get());
         CompoundTag tag = stack.getOrCreateTag();
-        String eventId = UUID.randomUUID().toString();
         tag.putBoolean(ITEM_MARKER, true);
-        tag.putString(ITEM_SOURCE_UUID, owner.getUUID().toString());
-        tag.putString(ITEM_SOURCE_NAME, owner.getName().getString());
-        tag.putString(ITEM_EVENT_ID, eventId);
-        tag.putString(ITEM_PART, partName);
+        tag.putString(ITEM_SOURCE_UUID, sourceUuid == null ? "" : sourceUuid);
+        tag.putString(ITEM_SOURCE_NAME, sourceName == null || sourceName.isBlank() ? "Unknown" : sourceName);
+        tag.putString(ITEM_EVENT_ID, eventId == null || eventId.isBlank() ? UUID.randomUUID().toString() : eventId);
+        tag.putString(ITEM_PART, partName == null ? "" : partName);
         tag.putDouble(ITEM_CT1, technique1);
         tag.putDouble(ITEM_CT2, technique2);
         tag.putBoolean(ITEM_TEMPORARY, temporary);
         tag.putString(ITEM_KIND, hand ? "hand" : "finger");
         double successChance = hand ? 1.0D : 0.5D;
         tag.putDouble(ITEM_SUCCESS_CHANCE, Math.max(0.0D, Math.min(1.0D, successChance)));
-        if (owner.getPersistentData().getBoolean(YutaFakePlayerEntity.KEY_FAKE)) {
+        if (fakeSource) {
             tag.putBoolean("jjkaddon_fake_source", true);
         }
         tag.putString("jjkaddon_limb_item_uuid", UUID.randomUUID().toString());
@@ -157,29 +217,34 @@ public final class YutaCopyStore {
         stack.setHoverName(Component.literal(hand ? "Cursed Hand" : "Cursed Finger").withStyle(ChatFormatting.LIGHT_PURPLE));
         ListTag lore = new ListTag();
         lore.add(StringTag.valueOf(Component.Serializer.toJson(Component.literal("Rika copy catalyst: " + techniqueName(technique1) + (isTechniqueCopyable(technique2) ? " / " + techniqueName(technique2) : "")).withStyle(ChatFormatting.GRAY))));
-        lore.add(StringTag.valueOf(Component.Serializer.toJson(Component.literal("Bound source: " + owner.getName().getString()).withStyle(ChatFormatting.DARK_PURPLE))));
+        lore.add(StringTag.valueOf(Component.Serializer.toJson(Component.literal("Bound source: " + tag.getString(ITEM_SOURCE_NAME)).withStyle(ChatFormatting.DARK_PURPLE))));
         lore.add(StringTag.valueOf(Component.Serializer.toJson(Component.literal("Memory anchor: " + partDisplay).withStyle(ChatFormatting.DARK_GRAY))));
         stack.getOrCreateTagElement("display").put("Lore", lore);
         return stack;
     }
 
+    private static void appendUsesLore(ItemStack stack, int uses) {
+        ListTag lore = stack.getOrCreateTagElement("display").getList("Lore", 8);
+        lore.add(StringTag.valueOf(Component.Serializer.toJson(Component.literal("Uses: " + uses).withStyle(ChatFormatting.GRAY))));
+        stack.getOrCreateTagElement("display").put("Lore", lore);
+    }
+
     public static void spawnMobKillCopyItem(ServerPlayer yuta, LivingEntity source) {
         if (yuta == null || source == null || !(source.level() instanceof ServerLevel level) || source instanceof Player || !isYuta(yuta)) return;
         if (!AddonGameRules.yutaMobCopy(yuta)) return;
+        if (hasClaimedNpcCopySource(yuta, source.getUUID())) return;
         double ct1 = resolveCopyTechnique(source, true);
         double ct2 = resolveCopyTechnique(source, false);
         if (!isTechniqueCopyable(ct1) && !isTechniqueCopyable(ct2)) {
             return;
         }
-        ItemStack stack = createLimbCopyItem(source, "cursed_technique", ct1, ct2, false);
+        ItemStack stack = createLimbCopyItem(source, "cursed_technique", ct1, ct2, false, UUID.randomUUID().toString(), rollHandDropChance(yuta));
         CompoundTag tag = stack.getOrCreateTag();
         tag.putBoolean("jjkaddon_mob_kill_source", true);
         int uses = AddonGameRules.positiveInt(yuta, AddonGameRules.YUTA_MOB_COPY_USES, MOB_COPY_USES);
         tag.putInt(ITEM_USES, uses);
         stack.setHoverName(Component.literal(source.getName().getString() + "'s Cursed Technique Copy").withStyle(ChatFormatting.LIGHT_PURPLE));
-        ListTag lore = stack.getOrCreateTagElement("display").getList("Lore", 8);
-        lore.add(StringTag.valueOf(Component.Serializer.toJson(Component.literal("Uses: " + uses).withStyle(ChatFormatting.GRAY))));
-        stack.getOrCreateTagElement("display").put("Lore", lore);
+        appendUsesLore(stack, uses);
         ItemEntity drop = new ItemEntity(level, source.getX(), source.getY() + 0.6D, source.getZ(), stack);
         drop.setDeltaMovement((level.random.nextDouble() - 0.5D) * 0.2D, 0.25D, (level.random.nextDouble() - 0.5D) * 0.2D);
         level.addFreshEntity(drop);
@@ -216,14 +281,18 @@ public final class YutaCopyStore {
         String className = source.getClass().getSimpleName();
         String registryPath = entityRegistryPath(source);
         if (className == null || className.isBlank() || registryPath.isBlank()) return 0.0D;
+        if (registryPath.startsWith("cursed_spirit_grade_") || className.startsWith("CursedSpiritGrade")) {
+            return 25.0D;
+        }
         return switch (className + "|" + registryPath) {
             case "SukunaEntity|sukuna", "SukunaFushiguroEntity|sukuna_fushiguro", "RyomenSukunaEntity|ryomen_sukuna" -> 1.0D;
             case "GojoSatoruEntity|gojo_satoru", "GojoSatoruSchoolDaysEntity|gojo_satoru_school_days" -> 2.0D;
             case "InumakiTogeEntity|inumaki_toge" -> 3.0D;
             case "JogoEntity|jogo" -> 4.0D;
+            case "OkkotsuYutaEntity|okkotsu_yuta", "OkkotsuYutaCullingGameEntity|okkotsu_yuta_culling_game" -> 5.0D;
             case "FushiguroMegumiEntity|fushiguro_megumi", "FushiguroMegumiShibuyaEntity|fushiguro_megumi_shibuya" -> 6.0D;
-            case "ChosoEntity|choso", "EsoEntity|eso", "KechizuEntity|kechizu" -> 7.0D;
-            case "NaoyaZeninEntity|naoya_zenin", "NaobitoZeninEntity|naobito_zenin" -> 8.0D;
+            case "ChosoEntity|choso", "EsoEntity|eso", "KechizuEntity|kechizu", "KamoNoritoshiEntity|kamo_noritoshi" -> 7.0D;
+            case "NaoyaZeninEntity|naoya_zenin", "NaobitoZeninEntity|naobito_zenin", "ZeninNaoyaEntity|zenin_naoya", "ZeninNaobitoEntity|zenin_naobito", "ZeninNaoyaCursedSpiritEntity|zenin_naoya_cursed_spirit" -> 8.0D;
             case "MahitoEntity|mahito" -> 9.0D;
             case "TodoAoiEntity|todo_aoi" -> 10.0D;
             case "MeiMeiEntity|mei_mei", "CrowEntity|crow" -> 11.0D;
@@ -234,6 +303,31 @@ public final class YutaCopyStore {
             case "UraumeEntity|uraume" -> 16.0D;
             case "TsukumoYukiEntity|tsukumo_yuki" -> 17.0D;
             case "KashimoHajimeEntity|kashimo_hajime" -> 19.0D;
+            case "ItadoriYujiEntity|itadori_yuji", "ItadoriYujiShibuyaEntity|itadori_yuji_shibuya", "ItadoriYujiShinjukuEntity|itadori_yuji_shinjuku" -> 21.0D;
+            case "ZeninJinichiEntity|zenin_jinichi" -> 22.0D;
+            case "KurourushiEntity|kurourushi" -> 23.0D;
+            case "SmallpoxDeityEntity|smallpox_deity" -> 25.0D;
+            case "ZeninOgiEntity|zenin_ogi" -> 26.0D;
+            case "HigurumaHiromiEntity|higuruma_hiromi" -> 27.0D;
+            case "KurusuHanaEntity|kurusu_hana" -> 28.0D;
+            case "HakariKinjiEntity|hakari_kinji" -> 29.0D;
+            case "MiguelEntity|miguel", "MiguelDancerEntity|miguel_dancer" -> 30.0D;
+            case "KusakabeAtsuyaEntity|kusakabe_atsuya", "MiwaKasumiEntity|miwa_kasumi" -> 31.0D;
+            case "ZeninChojuroEntity|zenin_chojuro" -> 32.0D;
+            case "YagaMasamichiEntity|yaga_masamichi" -> 33.0D;
+            case "NobaraKugisakiEntity|nobara_kugisaki" -> 34.0D;
+            case "YoshinoJunpeiEntity|yoshino_junpei" -> 35.0D;
+            case "NishimiyaMomoEntity|nishimiya_momo" -> 36.0D;
+            case "DhruvLakdawallaEntity|dhruv_lakdawalla" -> 37.0D;
+            case "KenjakuEntity|kenjaku" -> 41.0D;
+            case "PandaNormalEntity|panda_normal", "ZeninNobuakiEntity|zenin_nobuaki" -> 42.0D;
+            case "RozetsuEntity|rozetsu" -> 43.0D;
+            case "ReggieStarEntity|reggie_star" -> 44.0D;
+            case "ZeninRantaEntity|zenin_ranta" -> 46.0D;
+            case "DagonEntity|dagon" -> 80.0D;
+            case "IshigoriRyuEntity|ishigori_ryu", "RyuEntity|ryu" -> 120.0D;
+            case "NanamiKentoEntity|nanami_kento" -> 130.0D;
+            case "HanamiEntity|hanami" -> 140.0D;
             default -> 0.0D;
         };
     }
@@ -252,7 +346,14 @@ public final class YutaCopyStore {
     private static double techniqueFromRuntimeSkill(double runtimeSkill) {
         if (runtimeSkill <= 0.0D) return 0.0D;
         if (runtimeSkill < 100.0D) return runtimeSkill;
-        return Math.floor(runtimeSkill / 100.0D);
+        int base = ((int)Math.floor(runtimeSkill / 100.0D)) * 100;
+        return switch (base) {
+            case 800 -> 80.0D;
+            case 1200 -> 120.0D;
+            case 1300 -> 130.0D;
+            case 1400 -> 140.0D;
+            default -> Math.floor(runtimeSkill / 100.0D);
+        };
     }
 
     private static ServerPlayer resolveYutaContributor(Entity entity) {
@@ -290,6 +391,34 @@ public final class YutaCopyStore {
             }
         }
         return best;
+    }
+
+    private static boolean hasClaimedNpcCopySource(ServerPlayer yuta, UUID sourceUuid) {
+        if (yuta == null || sourceUuid == null) {
+            return false;
+        }
+        ListTag claimed = yuta.getPersistentData().getList(KEY_CLAIMED_NPC_COPY_SOURCES, 8);
+        String id = sourceUuid.toString();
+        for (int i = 0; i < claimed.size(); ++i) {
+            if (id.equals(claimed.getString(i))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void markClaimedNpcCopySource(ServerPlayer yuta, String sourceUuid) {
+        if (yuta == null || sourceUuid == null || sourceUuid.isBlank()) {
+            return;
+        }
+        ListTag claimed = yuta.getPersistentData().getList(KEY_CLAIMED_NPC_COPY_SOURCES, 8);
+        for (int i = 0; i < claimed.size(); ++i) {
+            if (sourceUuid.equals(claimed.getString(i))) {
+                return;
+            }
+        }
+        claimed.add(StringTag.valueOf(sourceUuid));
+        yuta.getPersistentData().put(KEY_CLAIMED_NPC_COPY_SOURCES, claimed);
     }
 
     private static void rememberSeverEvent(ServerPlayer player, String eventId, String partName) {
@@ -400,19 +529,35 @@ public final class YutaCopyStore {
     }
 
     @SubscribeEvent
+    public static void onEntityInteractSpecific(PlayerInteractEvent.EntityInteractSpecific event) {
+        Player player = event.getEntity();
+        if (player.level().isClientSide || !(player instanceof ServerPlayer serverPlayer)) {
+            return;
+        }
+        ItemStack stack = event.getItemStack();
+        Entity target = event.getTarget();
+        if (!isLimbCopyItem(stack) && RikaCursedToolStorage.tryHandleInteract(event, serverPlayer, target, event.getHand(), stack)) {
+            return;
+        }
+    }
+
+    @SubscribeEvent
     public static void onEntityInteract(PlayerInteractEvent.EntityInteract event) {
         Player player = event.getEntity();
         if (player.level().isClientSide || !(player instanceof ServerPlayer serverPlayer)) {
             return;
         }
         ItemStack stack = event.getItemStack();
+        Entity target = event.getTarget();
+        if (!isLimbCopyItem(stack) && RikaCursedToolStorage.tryHandleInteract(event, serverPlayer, target, event.getHand(), stack)) {
+            return;
+        }
         if (!isLimbCopyItem(stack)) {
             return;
         }
         if (!AddonGameRules.yutaLimbCopy(serverPlayer)) {
             return;
         }
-        Entity target = event.getTarget();
         if (!isYuta(serverPlayer) || !isValidCopyStoreRika(serverPlayer, target)) {
             serverPlayer.displayClientMessage(Component.literal("§c[Rika] Only Yuta with his valid Rika can consume this."), true);
             event.setCancellationResult(InteractionResult.FAIL);
@@ -456,6 +601,10 @@ public final class YutaCopyStore {
             sourceUuid = UUID.fromString(tag.getString(ITEM_SOURCE_UUID));
         } catch (Exception ex) {
             owner.displayClientMessage(Component.literal("§c[Rika] Invalid limb memory."), true);
+            return false;
+        }
+        if (sourceUuid.equals(owner.getUUID())) {
+            owner.displayClientMessage(Component.literal("Â§c[Rika] Yuta cannot copy from his own severed limb."), true);
             return false;
         }
         double ct1 = tag.getDouble(ITEM_CT1);
@@ -525,6 +674,7 @@ public final class YutaCopyStore {
         owner.getPersistentData().put(KEY_STORE, store);
         owner.getPersistentData().putString(KEY_SELECTED_RECORD, recordUuid);
         owner.getPersistentData().putDouble(KEY_SELECTED, rec.getDouble("skill"));
+        owner.getPersistentData().putBoolean(KEY_SELECTED_COPY_MODE, true);
         playCopyFeedback(owner, true, chosen.techniqueId);
         owner.displayClientMessage(Component.literal("§d[Rika] Learned " + techniqueName(chosen.techniqueId) + ": " + chosen.moveName + " from " + sourceName + "."), false);
         owner.displayClientMessage(Component.literal("§d[Rika] Digested 1 copied move from this catalyst."), false);
@@ -552,14 +702,24 @@ public final class YutaCopyStore {
     private static boolean shouldCreateHand(LivingEntity owner, String partName) {
         String part = partName == null ? "" : partName.toLowerCase();
         boolean eligible = part.contains("arm") || part.contains("hand");
-        double roll = RANDOM.nextDouble();
-        double chance = HAND_DROP_CHANCE * AddonGameRules.percent(owner, AddonGameRules.YUTA_HAND_DROP_CHANCE_PERCENT, 100);
-        boolean hand = eligible && roll < chance;
-        return hand;
+        return eligible && rollHandDropChance(owner);
+    }
+
+    private static boolean rollHandDropChance(Entity context) {
+        double chance = HAND_DROP_CHANCE * AddonGameRules.percent(context, AddonGameRules.YUTA_HAND_DROP_CHANCE_PERCENT, 100);
+        return RANDOM.nextDouble() < chance;
+    }
+
+    private static boolean isArmPart(String partName) {
+        if (partName == null) {
+            return false;
+        }
+        String part = partName.toLowerCase(java.util.Locale.ROOT);
+        return "left_arm".equals(part) || "right_arm".equals(part);
     }
 
     public static void attachPlayerLimbCopyData(LivingEntity owner, String partName, Entity limbEntity) {
-        if (!(owner instanceof ServerPlayer player) || limbEntity == null || isHeadPart(partName)) {
+        if (!(owner instanceof ServerPlayer player) || limbEntity == null || !isArmPart(partName) || isRealYutaPlayer(owner)) {
             return;
         }
         if (!AddonGameRules.yutaLimbCopy(player)) {
@@ -569,14 +729,46 @@ public final class YutaCopyStore {
         if (!isTechniqueCopyable(vars.PlayerCurseTechnique) && !isTechniqueCopyable(vars.PlayerCurseTechnique2)) {
             return;
         }
-        ItemStack stack = createLimbCopyItem(owner, partName, vars.PlayerCurseTechnique, vars.PlayerCurseTechnique2, true);
-        CompoundTag src = stack.getOrCreateTag();
+        String eventId = UUID.randomUUID().toString();
+        writePendingLimbCopyData(limbEntity, owner, partName, vars.PlayerCurseTechnique, vars.PlayerCurseTechnique2, true, eventId, false, 0);
+        rememberSeverEvent(player, eventId, partName);
+    }
+
+    public static void attachNpcLimbCopyData(LivingEntity owner, String partName, Entity limbEntity) {
+        if (owner == null || owner instanceof Player || limbEntity == null || !isArmPart(partName)) {
+            return;
+        }
+        if (!AddonGameRules.yutaLimbCopy(owner)) {
+            return;
+        }
+        double ct1 = resolveCopyTechnique(owner, true);
+        double ct2 = resolveCopyTechnique(owner, false);
+        if (!isTechniqueCopyable(ct1) && !isTechniqueCopyable(ct2)) {
+            return;
+        }
+        int uses = AddonGameRules.positiveInt(owner, AddonGameRules.YUTA_MOB_COPY_USES, MOB_COPY_USES);
+        writePendingLimbCopyData(limbEntity, owner, partName, ct1, ct2, false, UUID.randomUUID().toString(), true, uses);
+    }
+
+    private static void writePendingLimbCopyData(Entity limbEntity, LivingEntity source, String partName,
+                                                double technique1, double technique2, boolean temporary,
+                                                String eventId, boolean npcSource, int uses) {
         CompoundTag data = limbEntity.getPersistentData();
         data.putBoolean(ITEM_PLAYER_LIMB_PENDING, true);
-        for (String key : src.getAllKeys()) {
-            data.put("copy_" + key, src.get(key).copy());
+        data.putString("copy_" + ITEM_SOURCE_UUID, source.getUUID().toString());
+        data.putString("copy_" + ITEM_SOURCE_NAME, source.getName().getString());
+        data.putString("copy_" + ITEM_EVENT_ID, eventId == null || eventId.isBlank() ? UUID.randomUUID().toString() : eventId);
+        data.putString("copy_" + ITEM_PART, partName == null ? "" : partName);
+        data.putDouble("copy_" + ITEM_CT1, technique1);
+        data.putDouble("copy_" + ITEM_CT2, technique2);
+        data.putBoolean("copy_" + ITEM_TEMPORARY, temporary);
+        data.putBoolean("copy_" + ITEM_NPC_LIMB_SOURCE, npcSource);
+        if (uses > 0) {
+            data.putInt("copy_" + ITEM_USES, uses);
         }
-        rememberSeverEvent(player, src.getString(ITEM_EVENT_ID), partName);
+        if (source.getPersistentData().getBoolean(YutaFakePlayerEntity.KEY_FAKE)) {
+            data.putBoolean("copy_jjkaddon_fake_source", true);
+        }
     }
 
     private static void playCopyFeedback(ServerPlayer owner, boolean success, double techniqueId) {
@@ -639,7 +831,9 @@ public final class YutaCopyStore {
     private static boolean isKnownCopyableTechnique(double techniqueId) {
         int id = (int)Math.round(techniqueId);
         return Math.abs(techniqueId - id) < 0.001D && switch (id) {
-            case 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19 -> true;
+            case 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+                 21, 22, 23, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37,
+                 41, 42, 43, 44, 46, 80, 120, 130, 140 -> true;
             default -> false;
         };
     }
@@ -866,6 +1060,14 @@ public final class YutaCopyStore {
         };
     }
 
+    private static boolean isAllowedCopiedYutaSelfMove(double techniqueId, int moveSelectId) {
+        if (Math.round(techniqueId) != 5L) return true;
+        return switch (moveSelectId) {
+            case 5, 6, 7 -> true;
+            default -> false;
+        };
+    }
+
     private static void sanitizeBannedCopiedTenShadowsRecords(ServerPlayer player) {
         if (player == null) return;
         ListTag store = getStore(player);
@@ -888,14 +1090,37 @@ public final class YutaCopyStore {
         }
     }
 
+    private static void sanitizeUnsafeCopiedYutaSelfRecords(ServerPlayer player) {
+        if (player == null) return;
+        ListTag store = getStore(player);
+        boolean changed = false;
+        for (int i = 0; i < store.size(); ++i) {
+            CompoundTag rec = store.getCompound(i);
+            int moveSelectId = rec.contains("moveSelectId") ? rec.getInt("moveSelectId") : 5;
+            if (rec.getBoolean("valid") && !isAllowedCopiedYutaSelfMove(rec.getDouble("techniqueId"), moveSelectId)) {
+                rec.putBoolean("valid", false);
+                rec.putString("invalidation", "unsafe_yuta_self_copy");
+                changed = true;
+                player.getPersistentData().remove(cooldownKey(rec));
+            }
+        }
+        if (changed) {
+            player.getPersistentData().put(KEY_STORE, store);
+            clearSelection(player);
+            clearSureHit(player);
+        }
+    }
+
     public static List<CompoundTag> validRecords(ServerPlayer player) {
         sanitizeBannedCopiedTenShadowsRecords(player);
-        repairCopiedRecordRuntimeSkills(player);        ArrayList<CompoundTag> out = new ArrayList<>();
+        sanitizeUnsafeCopiedYutaSelfRecords(player);
+        repairCopiedRecordRuntimeSkills(player);
+        ArrayList<CompoundTag> out = new ArrayList<>();
         ListTag store = getStore(player);
         for (int i = 0; i < store.size(); ++i) {
             CompoundTag rec = store.getCompound(i);
             int moveSelectId = rec.contains("moveSelectId") ? rec.getInt("moveSelectId") : 5;
-            if (rec.getBoolean("valid") && rec.getDouble("skill") > 0.0D && !isBannedCopiedTenShadowsMove(rec.getDouble("techniqueId"), moveSelectId)) out.add(rec.copy());
+            if (rec.getBoolean("valid") && rec.getDouble("skill") > 0.0D && !isBannedCopiedTenShadowsMove(rec.getDouble("techniqueId"), moveSelectId) && isAllowedCopiedYutaSelfMove(rec.getDouble("techniqueId"), moveSelectId)) out.add(rec.copy());
         }
         return out;
     }
@@ -934,19 +1159,111 @@ public final class YutaCopyStore {
 
     public static Optional<CompoundTag> selectedRecord(ServerPlayer player) {
         String selectedUuid = player.getPersistentData().getString(KEY_SELECTED_RECORD);
+        if (selectedUuid == null || selectedUuid.isBlank() || !player.getPersistentData().getBoolean(KEY_SELECTED_COPY_MODE)) {
+            return Optional.empty();
+        }
         List<CompoundTag> valid = validRecords(player);
         for (CompoundTag rec : valid) {
             if (rec.getString("recordUuid").equals(selectedUuid)) return Optional.of(rec);
         }
-        return valid.isEmpty() ? Optional.empty() : Optional.of(valid.get(0));
+        clearSelection(player);
+        return Optional.empty();
+    }
+
+    public static boolean hasSelectedCopy(ServerPlayer player) {
+        return player != null
+                && player.getPersistentData().getBoolean(KEY_SELECTED_COPY_MODE)
+                && !player.getPersistentData().getString(KEY_SELECTED_RECORD).isBlank();
+    }
+
+    public static boolean isRikaCopyAnchorSelect(double selectId) {
+        return (int)Math.round(selectId) == YUTA_RIKA_SELECT_ID;
+    }
+
+    public static boolean isRikaCopyAnchorSelected(ServerPlayer player) {
+        if (player == null || !isActiveYuta(player)) {
+            return false;
+        }
+        JujutsucraftModVariables.PlayerVariables vars = player.getCapability(JujutsucraftModVariables.PLAYER_VARIABLES_CAPABILITY, null).orElse(new JujutsucraftModVariables.PlayerVariables());
+        String name = vars.PlayerSelectCurseTechniqueName;
+        return isRikaCopyAnchorSelect(vars.PlayerSelectCurseTechnique)
+            && name != null
+            && !name.isBlank()
+            && !"-----".equals(name);
+    }
+
+    private static boolean selectRikaCopyAnchor(ServerPlayer player) {
+        if (player == null || !isActiveYuta(player)) {
+            return false;
+        }
+        player.getCapability(JujutsucraftModVariables.PLAYER_VARIABLES_CAPABILITY, null).ifPresent(cap -> {
+            boolean previousNoChange = cap.noChangeTechnique;
+            cap.noChangeTechnique = true;
+            cap.PlayerSelectCurseTechnique = YUTA_RIKA_SELECT_ID;
+            cap.syncPlayerVariables((Entity)player);
+            KeyChangeTechniqueOnKeyPressedProcedure.execute((LevelAccessor)player.level(), player.getX(), player.getY(), player.getZ(), (Entity)player);
+            cap.noChangeTechnique = previousNoChange;
+            cap.syncPlayerVariables((Entity)player);
+        });
+        return isRikaCopyAnchorSelected(player);
+    }
+
+    public static boolean validateSelectedCopyAnchor(ServerPlayer player, boolean notify) {
+        if (!hasSelectedCopy(player)) {
+            return true;
+        }
+        if (!AddonGameRules.yutaCopy(player) || !isActiveYuta(player) || !hasValidRikaOrDomain(player)) {
+            clearSelection(player);
+            if (notify && player != null) {
+                player.displayClientMessage(Component.literal("\u00a7e[Rika] Copied technique selection cancelled: Rika is unavailable."), true);
+            }
+            return false;
+        }
+        if (!isRikaCopyAnchorSelected(player)) {
+            clearSelection(player);
+            if (notify) {
+                player.displayClientMessage(Component.literal("\u00a7e[Rika] Copied technique selection cancelled."), true);
+            }
+            return false;
+        }
+        return true;
+    }
+
+    private static boolean canUseSelectedCopyFromRika(ServerPlayer player) {
+        if (!validateSelectedCopyAnchor(player, true)) {
+            return false;
+        }
+        int rikaCooldown = ModNetworking.getPerSkillCooldownTicksForEntry(player, 5, YUTA_RIKA_SELECT_ID);
+        if (rikaCooldown > 0) {
+            player.displayClientMessage(Component.literal("\u00a7e[Rika] Rika is still on cooldown: " + ((rikaCooldown + 19) / 20) + "s."), true);
+            return false;
+        }
+        if (!LogicStartProcedure.execute((Entity)player)) {
+            player.displayClientMessage(Component.translatable("jujutsu.message.dont_use"), true);
+            return false;
+        }
+        return true;
     }
 
     public static boolean selectRecord(ServerPlayer player, String recordUuid) {
+        if (player == null || !AddonGameRules.yutaCopy(player) || !isActiveYuta(player) || !hasValidRikaOrDomain(player)) {
+            if (player != null) {
+                player.displayClientMessage(Component.literal("\u00a7c[Rika] Rika or Authentic Mutual Love is required."), true);
+            }
+            return false;
+        }
         for (CompoundTag rec : validRecords(player)) {
             if (!rec.getString("recordUuid").equals(recordUuid)) continue;
             player.getPersistentData().putString(KEY_SELECTED_RECORD, recordUuid);
             player.getPersistentData().putDouble(KEY_SELECTED, rec.getDouble("skill"));
-            player.displayClientMessage(Component.literal("§d[Rika] Selected " + rec.getString("displayName") + "."), true);
+            player.getPersistentData().putBoolean(KEY_SELECTED_COPY_MODE, true);
+            player.getPersistentData().putBoolean("addon_bf_skill_use_charge_session", false);
+            if (!selectRikaCopyAnchor(player)) {
+                clearSelection(player);
+                player.displayClientMessage(Component.literal("\u00a7e[Rika] Rika skill is unavailable."), true);
+                return false;
+            }
+            player.displayClientMessage(Component.literal("\u00a7d[Rika] Selected " + rec.getString("displayName") + "."), true);
             return true;
         }
         return false;
@@ -955,6 +1272,7 @@ public final class YutaCopyStore {
     public static void clearSelection(ServerPlayer player) {
         player.getPersistentData().remove(KEY_SELECTED_RECORD);
         player.getPersistentData().putDouble(KEY_SELECTED, 0.0D);
+        player.getPersistentData().remove(KEY_SELECTED_COPY_MODE);
     }
 
     public static void clearTransientYutaRuntimeState(ServerPlayer player) {
@@ -966,12 +1284,104 @@ public final class YutaCopyStore {
         double skill = data.getDouble("skill");
         clearSelection(player);
         clearSureHit(player);
+        clearCopiedRuntimeState(player);
+        clearCopiedRuntimeCooldownWindow(player);
         if (isVanillaHardcodedCopyRuntime(skill) || (selectedSkill > 0.0D && Math.abs(skill - selectedSkill) <= 0.001D)) {
             data.putDouble("skill", 0.0D);
             data.putDouble("effect", 0.0D);
             data.putBoolean("PRESS_Z", false);
         }
         data.remove("jjkaddon_yuta_surehit_runtime_skill");
+    }
+
+    public static String activeCopiedRuntimeTextBox(Entity entity, int skillTag) {
+        if (entity == null || skillTag <= 0) {
+            return "";
+        }
+        CompoundTag data = entity.getPersistentData();
+        if (!data.getBoolean(KEY_COPY_RUNTIME_ACTIVE)) {
+            return "";
+        }
+        if ((int)Math.round(data.getDouble(KEY_COPY_RUNTIME_SKILL)) != skillTag) {
+            return "";
+        }
+        return data.getString(KEY_COPY_RUNTIME_TEXTBOX);
+    }
+
+    public static void clearCopiedRuntimeState(ServerPlayer player) {
+        if (player == null) {
+            return;
+        }
+        CompoundTag data = player.getPersistentData();
+        data.remove(KEY_COPY_RUNTIME_ACTIVE);
+        data.remove(KEY_COPY_RUNTIME_SKILL);
+        data.remove(KEY_COPY_RUNTIME_TEXTBOX);
+        data.remove(KEY_COPY_RUNTIME_NAME);
+    }
+
+    public static void clearCopiedRuntimeCooldownWindow(ServerPlayer player) {
+        if (player == null) {
+            return;
+        }
+        CompoundTag data = player.getPersistentData();
+        data.remove(KEY_COPY_RUNTIME_COOLDOWN_UNTIL);
+        data.remove(KEY_COPY_RUNTIME_COOLDOWN_MAX);
+    }
+
+    public static boolean hasCopiedRuntimeCooldownWindow(ServerPlayer player) {
+        if (player == null) {
+            return false;
+        }
+        CompoundTag data = player.getPersistentData();
+        long until = data.getLong(KEY_COPY_RUNTIME_COOLDOWN_UNTIL);
+        if (until <= 0L) {
+            return false;
+        }
+        if (until <= player.level().getGameTime()) {
+            clearCopiedRuntimeCooldownWindow(player);
+            return false;
+        }
+        return true;
+    }
+
+    public static int copiedRuntimeCooldownRemainingTicks(ServerPlayer player) {
+        if (!hasCopiedRuntimeCooldownWindow(player)) {
+            return 0;
+        }
+        long until = player.getPersistentData().getLong(KEY_COPY_RUNTIME_COOLDOWN_UNTIL);
+        return (int)Math.max(0L, Math.min(Integer.MAX_VALUE, until - player.level().getGameTime()));
+    }
+
+    public static int copiedRuntimeCooldownMaxTicks(ServerPlayer player) {
+        if (!hasCopiedRuntimeCooldownWindow(player)) {
+            return 0;
+        }
+        return Math.max(0, player.getPersistentData().getInt(KEY_COPY_RUNTIME_COOLDOWN_MAX));
+    }
+
+    private static void markCopiedRuntimeCooldownWindow(ServerPlayer player, int cooldownTicks, long now) {
+        if (player == null || cooldownTicks <= 0) {
+            return;
+        }
+        CompoundTag data = player.getPersistentData();
+        data.putLong(KEY_COPY_RUNTIME_COOLDOWN_UNTIL, now + (long)cooldownTicks);
+        data.putInt(KEY_COPY_RUNTIME_COOLDOWN_MAX, cooldownTicks);
+    }
+
+    private static void tickCopiedRuntimeState(ServerPlayer player) {
+        if (player == null) {
+            return;
+        }
+        hasCopiedRuntimeCooldownWindow(player);
+        CompoundTag data = player.getPersistentData();
+        if (!data.getBoolean(KEY_COPY_RUNTIME_ACTIVE)) {
+            return;
+        }
+        double copiedSkill = data.getDouble(KEY_COPY_RUNTIME_SKILL);
+        double currentSkill = data.getDouble("skill");
+        if (currentSkill == 0.0D || Math.abs(currentSkill - copiedSkill) > 0.001D) {
+            clearCopiedRuntimeState(player);
+        }
     }
 
     public static Optional<CompoundTag> sureHitRecord(ServerPlayer player) {
@@ -988,6 +1398,51 @@ public final class YutaCopyStore {
         player.getPersistentData().remove(KEY_SUREHIT_RECORD);
         player.getPersistentData().remove(KEY_SUREHIT_SKILL);
         player.getPersistentData().remove("jjkaddon_yuta_surehit_runtime_skill");
+    }
+
+    public static boolean setSureHit(ServerPlayer player, String recordUuid) {
+        if (player == null || recordUuid == null || recordUuid.isBlank()) {
+            return false;
+        }
+        for (CompoundTag rec : validRecords(player)) {
+            if (!recordUuid.equals(rec.getString("recordUuid")) || !isValidSureHitRecord(rec)) {
+                continue;
+            }
+            CompoundTag data = player.getPersistentData();
+            String previousSureHit = data.getString(KEY_SUREHIT_RECORD);
+            boolean changingSureHitInDomain = hasValidYutaDomain(player) && !recordUuid.equals(previousSureHit);
+            if (changingSureHitInDomain && !consumeSureHitChangeCost(player, rec)) {
+                return false;
+            }
+            data.putString(KEY_SUREHIT_RECORD, recordUuid);
+            data.putDouble(KEY_SUREHIT_SKILL, rec.getDouble("skill"));
+            data.putDouble("jjkaddon_yuta_surehit_runtime_skill", rec.getDouble("skill"));
+            player.displayClientMessage(Component.literal("\u00a7d[Rika] Surehit : " + techniqueName(rec.getDouble("techniqueId")) + "."), true);
+            return true;
+        }
+        player.displayClientMessage(Component.literal("\u00a7e[Rika] Selected sure-hit is no longer valid."), true);
+        return false;
+    }
+
+    private static boolean consumeSureHitChangeCost(ServerPlayer player, CompoundTag rec) {
+        if (!AddonGameRules.yutaSureHitChangeCost(player)) {
+            return true;
+        }
+        double cost = effectiveCopyCost(player, rec) * AddonGameRules.percent(player, AddonGameRules.YUTA_SUREHIT_CHANGE_COST_PERCENT, 100);
+        if (player == null || player.isCreative() || cost <= 0.0D) {
+            return true;
+        }
+        JujutsucraftModVariables.PlayerVariables vars = player.getCapability(JujutsucraftModVariables.PLAYER_VARIABLES_CAPABILITY, null)
+                .orElse(new JujutsucraftModVariables.PlayerVariables());
+        if (vars.PlayerCursePower < cost) {
+            player.displayClientMessage(Component.literal("\u00a7c[Rika] Not enough cursed energy to change sure-hit. Need " + (int)Math.ceil(cost) + "."), true);
+            return false;
+        }
+        player.getCapability(JujutsucraftModVariables.PLAYER_VARIABLES_CAPABILITY, null).ifPresent(cap -> {
+            cap.PlayerCursePower = Math.max(0.0D, cap.PlayerCursePower - cost);
+            cap.syncPlayerVariables((Entity)player);
+        });
+        return true;
     }
 
     public static boolean isValidSureHitRecord(CompoundTag rec) {
@@ -1011,12 +1466,54 @@ public final class YutaCopyStore {
         data.put(KEY_STORE, new ListTag());
         clearSelection(player);
         clearSureHit(player);
+        clearCopiedRuntimeState(player);
+        clearCopiedRuntimeCooldownWindow(player);
         return count;
     }
 
+    public static boolean removeRecord(ServerPlayer player, String recordUuid) {
+        if (player == null || recordUuid == null || recordUuid.isBlank()) {
+            return false;
+        }
+        ListTag store = getStore(player);
+        ListTag kept = new ListTag();
+        CompoundTag removed = null;
+        CompoundTag data = player.getPersistentData();
+        for (int i = 0; i < store.size(); ++i) {
+            CompoundTag rec = store.getCompound(i);
+            if (recordUuid.equals(rec.getString("recordUuid"))) {
+                removed = rec.copy();
+                data.remove(cooldownKey(rec));
+                clearCopiedTenShadowsPending(player, recordUuid);
+                continue;
+            }
+            kept.add(rec);
+        }
+        if (removed == null) {
+            player.displayClientMessage(Component.literal("\u00a7e[Rika] Copied technique is no longer valid."), true);
+            return false;
+        }
+        data.put(KEY_STORE, kept);
+        if (recordUuid.equals(data.getString(KEY_SELECTED_RECORD))) {
+            clearSelection(player);
+        }
+        if (recordUuid.equals(data.getString(KEY_SUREHIT_RECORD))) {
+            clearSureHit(player);
+        }
+        player.displayClientMessage(Component.literal("\u00a7d[Rika] Removed " + removed.getString("displayName") + "."), true);
+        return true;
+    }
+
     public static boolean activateSelected(ServerPlayer player) {
-        if (!AddonGameRules.yutaCopy(player) || !isYuta(player) || !hasValidRikaOrDomain(player)) {
-            player.displayClientMessage(Component.literal("§c[Rika] Rika or Authentic Mutual Love is required."), true);
+        if (!AddonGameRules.yutaCopy(player) || !isActiveYuta(player) || !hasValidRikaOrDomain(player)) {
+            player.displayClientMessage(Component.literal("\u00a7c[Rika] Rika or Authentic Mutual Love is required."), true);
+            return false;
+        }
+        if (!hasSelectedCopy(player)) {
+            player.displayClientMessage(Component.literal("\u00a7e[Rika] No copied technique selected."), true);
+            return false;
+        }
+        if (!canUseSelectedCopyFromRika(player)) {
             return false;
         }
         return activateRecord(player, selectedRecord(player), false);
@@ -1046,6 +1543,38 @@ public final class YutaCopyStore {
         return rec != null && rec.getBoolean("valid") && rec.getDouble("skill") > 0.0D && !isBannedCopiedTenShadowsMove(rec.getDouble("techniqueId"), moveSelectId) && !isDomainMove(rec.getDouble("techniqueId"), moveSelectId, rec.getString("moveName"));
     }
 
+    private static void markCopiedRuntimeActivation(ServerPlayer player, CompoundTag rec, String exactDisplayName) {
+        if (player == null || rec == null) {
+            return;
+        }
+        String safeName = exactDisplayName == null || exactDisplayName.isBlank() ? rec.getString("displayName") : exactDisplayName;
+        String textBox = "Rika\n" + safeName;
+        CompoundTag data = player.getPersistentData();
+        data.putBoolean(KEY_COPY_RUNTIME_ACTIVE, true);
+        data.putDouble(KEY_COPY_RUNTIME_SKILL, rec.getDouble("skill"));
+        data.putString(KEY_COPY_RUNTIME_NAME, safeName);
+        data.putString(KEY_COPY_RUNTIME_TEXTBOX, textBox);
+        selectRikaCopyAnchor(player);
+        ModNetworking.showTechniqueNameTextBox(player, textBox, RIKA_TEXTBOX_BG, RIKA_TEXTBOX_TEXT, true);
+        ModNetworking.protectTechniqueTextBox(player, ModNetworking.TECHNIQUE_NAME_TEXTBOX_TICKS);
+    }
+
+    private static String exactCopiedSkillDisplayName(CompoundTag rec) {
+        if (rec == null) {
+            return "";
+        }
+        double techniqueId = rec.getDouble("techniqueId");
+        int moveSelectId = rec.contains("moveSelectId") ? rec.getInt("moveSelectId") : 5;
+        String moveName = rec.getString("moveName");
+        if (Math.round(techniqueId) == 6L && rec.contains("moveSelectId")) {
+            moveName = tenShadowsWheelMoveName(moveSelectId);
+        }
+        if (moveName == null || moveName.isBlank()) {
+            moveName = YutaCopyStore.moveName(techniqueId, moveSelectId);
+        }
+        return techniqueName(techniqueId) + ": " + moveName;
+    }
+
     private static boolean activateRecord(ServerPlayer player, Optional<CompoundTag> opt, boolean fromDomainSword) {
         if (!AddonGameRules.yutaCopy(player) || (fromDomainSword && !AddonGameRules.yutaDomainSword(player))) {
             return false;
@@ -1059,6 +1588,12 @@ public final class YutaCopyStore {
             return false;
         }
         CompoundTag rec = opt.get();
+        int moveSelectId = rec.contains("moveSelectId") ? rec.getInt("moveSelectId") : 5;
+        if (!isAllowedCopiedYutaSelfMove(rec.getDouble("techniqueId"), moveSelectId)) {
+            invalidateRecord(player, rec.getString("recordUuid"), "unsafe_yuta_self_copy");
+            player.displayClientMessage(Component.literal("§e[Rika] This copied Yuta/Rika move was removed."), true);
+            return false;
+        }
         if (rec.contains("usesRemaining") && rec.getInt("usesRemaining") <= 0) {
             invalidateRecord(player, rec.getString("recordUuid"), "uses_exhausted");
             player.displayClientMessage(Component.literal("§e[Rika] This copied technique has no uses remaining."), true);
@@ -1115,7 +1650,12 @@ public final class YutaCopyStore {
         if (!copiedTenShadows) {
             player.getPersistentData().putLong(cooldownKey, now + (long)cooldownTicks);
         }
+        if (!fromDomainSword) {
+            markCopiedRuntimeCooldownWindow(player, cooldownTicks, now);
+        }
         prepareCopiedTenShadowsState(player, rec);
+        String exactDisplayName = exactCopiedSkillDisplayName(rec);
+        markCopiedRuntimeActivation(player, rec, exactDisplayName);
         player.getPersistentData().putDouble("skill", rec.getDouble("skill"));
         player.getPersistentData().putDouble("effect", rec.getDouble("effect"));
         player.getPersistentData().putDouble("COOLDOWN_TICKS", cooldownTicks);
@@ -1416,6 +1956,25 @@ public final class YutaCopyStore {
         return isValidCopyStoreRika(owner, target);
     }
 
+    public static boolean handleOwnedRikaCurseLifted(ServerPlayer owner, Entity rika) {
+        if (owner == null || rika == null || !AddonGameRules.yutaCopy(owner) || !isActiveYuta(owner)) {
+            return false;
+        }
+        if (!isValidCopyStoreRika(owner, rika) || Math.abs(rika.getPersistentData().getDouble("despawn_flag") - 1.0D) > 0.001D) {
+            return false;
+        }
+        CompoundTag data = owner.getPersistentData();
+        if (data.getBoolean(KEY_PURE_LOVE_CLEARED)) {
+            return false;
+        }
+        int removed = resetCopies(owner);
+        data.putBoolean(KEY_PURE_LOVE_CLEARED, true);
+        if (removed > 0) {
+            owner.displayClientMessage(Component.literal("\u00a7d[Rika] Pure Love lifted the curse. Rika's copied techniques were released."), false);
+        }
+        return true;
+    }
+
     private static void decrementRecordUse(ServerPlayer player, String recordUuid) {
         ListTag store = getStore(player);
         for (int i = 0; i < store.size(); ++i) {
@@ -1426,7 +1985,12 @@ public final class YutaCopyStore {
             if (remaining <= 0) {
                 rec.putBoolean("valid", false);
                 rec.putString("invalidation", "uses_exhausted");
-                clearSelection(player);
+                if (recordUuid.equals(player.getPersistentData().getString(KEY_SELECTED_RECORD))) {
+                    clearSelection(player);
+                }
+                if (recordUuid.equals(player.getPersistentData().getString(KEY_SUREHIT_RECORD))) {
+                    clearSureHit(player);
+                }
             }
             player.getPersistentData().put(KEY_STORE, store);
             return;
@@ -1441,7 +2005,12 @@ public final class YutaCopyStore {
             rec.putBoolean("valid", false);
             rec.putString("invalidation", reason);
             player.getPersistentData().put(KEY_STORE, store);
-            clearSelection(player);
+            if (recordUuid.equals(player.getPersistentData().getString(KEY_SELECTED_RECORD))) {
+                clearSelection(player);
+            }
+            if (recordUuid.equals(player.getPersistentData().getString(KEY_SUREHIT_RECORD))) {
+                clearSureHit(player);
+            }
             return;
         }
     }
@@ -1460,8 +2029,12 @@ public final class YutaCopyStore {
             return;
         }
         claimNearbyPlayerLimb(player);
+        RikaCursedToolStorage.tickSelection(player);
         if (isActiveYuta(player)) {
-            cleanupVanillaPlayerCopy(player);            tickCopiedTenShadowsCooldown(player);
+            cleanupVanillaPlayerCopy(player);
+            validateSelectedCopyAnchor(player, false);
+            tickCopiedRuntimeState(player);
+            tickCopiedTenShadowsCooldown(player);
         }
         if (!hasValidYutaDomain(player) && !inPostLoginGrace(player)) {
             cleanupDomainSwords(player);
@@ -1469,7 +2042,7 @@ public final class YutaCopyStore {
         if (isActiveYuta(player) && !hasValidRikaOrDomain(player) && !inPostLoginGrace(player)) {
             despawnAllCopiedShikigami(player);
         }
-        boolean hasLifted = hasAdvancement(player, "jujutsucraft:skill_curseis_lifted");
+        boolean hasLifted = false;
         CompoundTag data = player.getPersistentData();
         boolean hadLifted = data.getBoolean(KEY_HAD_CURSE_LIFTED);
         if (hasLifted && !hadLifted && !data.getBoolean(KEY_PURE_LOVE_CLEARED)) {
@@ -1542,49 +2115,158 @@ public final class YutaCopyStore {
         if (!isYuta(player) || !(player.level() instanceof ServerLevel level) || !AddonGameRules.yutaLimbCopy(player)) return;
         for (Entity entity : level.getEntities(player, player.getBoundingBox().inflate(1.7D), e -> e.getPersistentData().getBoolean(ITEM_PLAYER_LIMB_PENDING))) {
             CompoundTag data = entity.getPersistentData();
-            ItemStack stack = new ItemStack("hand".equals(data.getString("copy_" + ITEM_KIND)) ? ModItems.YUTA_HAND.get() : ModItems.YUTA_FINGER.get());
-            CompoundTag tag = stack.getOrCreateTag();
-            for (String key : data.getAllKeys()) {
-                if (key.startsWith("copy_")) tag.put(key.substring(5), data.get(key).copy());
+            String part = data.getString("copy_" + ITEM_PART);
+            if (!isArmPart(part)) {
+                clearPendingLimbCopyData(data);
+                continue;
             }
+            if (isSelfLimbSource(player, entity, data)) {
+                clearPendingLimbCopyData(data);
+                continue;
+            }
+            ItemStack stack = createLimbCopyItemFromPending(player, data, rollHandDropChance(player));
             if (player.getInventory().add(stack)) {
                 player.displayClientMessage(Component.literal("§d[Rika] Collected " + stack.getHoverName().getString() + " from severed limb."), true);
                 level.playSound(null, player.blockPosition(), SoundEvents.ITEM_PICKUP, SoundSource.PLAYERS, 0.6F, 1.2F);
                 level.sendParticles(ParticleTypes.ENCHANT, entity.getX(), entity.getY() + 0.3D, entity.getZ(), 18, 0.25D, 0.25D, 0.25D, 0.04D);
+                if (stack.getOrCreateTag().getBoolean(ITEM_NPC_LIMB_SOURCE)) {
+                    markClaimedNpcCopySource(player, stack.getOrCreateTag().getString(ITEM_SOURCE_UUID));
+                }
                 entity.discard();
             }
             return;
         }
     }
 
+    private static boolean isSelfLimbSource(ServerPlayer player, Entity entity, CompoundTag data) {
+        if (player == null) {
+            return false;
+        }
+        if (entity instanceof SeveredLimbEntity limb && limb.getOwnerUUID().isPresent() && player.getUUID().equals(limb.getOwnerUUID().get())) {
+            return true;
+        }
+        if (data != null) {
+            String source = data.getString("copy_" + ITEM_SOURCE_UUID);
+            if (!source.isBlank()) {
+                try {
+                    return player.getUUID().equals(UUID.fromString(source));
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        return false;
+    }
+
+    private static void clearPendingLimbCopyData(CompoundTag data) {
+        if (data == null) {
+            return;
+        }
+        data.remove(ITEM_PLAYER_LIMB_PENDING);
+        for (String key : new ArrayList<String>(data.getAllKeys())) {
+            if (key.startsWith("copy_")) {
+                data.remove(key);
+            }
+        }
+    }
+
     public static void bridgeAuthenticMutualLove(LevelAccessor world, double x, double y, double z, Entity entity) {
         if (!(entity instanceof ServerPlayer player) || !AddonGameRules.yutaCopy(player) || !AddonGameRules.yutaDomainSword(player)) return;
         if (Math.abs(entity.getPersistentData().getDouble("skill_domain") - 5.0D) > 0.001D) return;
-        clearSureHit(player);
-        List<CompoundTag> candidates = new ArrayList<>();
-        for (CompoundTag rec : validRecords(player)) {
-            if (isValidSureHitRecord(rec)) {
-                candidates.add(rec);
-            }
-        }
-        if (candidates.isEmpty()) return;
-        Collections.shuffle(candidates, new Random(player.level().getGameTime() ^ player.getUUID().getLeastSignificantBits()));
-        CompoundTag rec = candidates.get(0);
+        Optional<CompoundTag> selectedSureHit = sureHitRecord(player);
+        if (selectedSureHit.isEmpty()) return;
+        CompoundTag rec = selectedSureHit.get();
         double skill = rec.getDouble("skill");
         if (!(skill % 100.0D <= 20.0D && skill >= 100.0D) || (skill >= 500.0D && skill < 600.0D)) return;
-        double oldDomain = entity.getPersistentData().getDouble("skill_domain");
-        double oldSkill = entity.getPersistentData().getDouble("skill");
-        double oldCooldown = entity.getPersistentData().getDouble("COOLDOWN_TICKS");
+        CompoundTag data = entity.getPersistentData();
+        double oldDomain = data.getDouble("skill_domain");
+        double oldSkill = data.getDouble("skill");
+        double oldCooldown = data.getDouble("COOLDOWN_TICKS");
+        boolean hadBridgeActive = data.contains(KEY_DOMAIN_SUREHIT_BRIDGE_ACTIVE);
+        boolean oldBridgeActive = data.getBoolean(KEY_DOMAIN_SUREHIT_BRIDGE_ACTIVE);
+        boolean hadBridgeTechnique = data.contains(KEY_DOMAIN_SUREHIT_BRIDGE_TECHNIQUE);
+        double oldBridgeTechnique = data.getDouble(KEY_DOMAIN_SUREHIT_BRIDGE_TECHNIQUE);
+        boolean hadBridgeSkill = data.contains(KEY_DOMAIN_SUREHIT_BRIDGE_SKILL);
+        double oldBridgeSkill = data.getDouble(KEY_DOMAIN_SUREHIT_BRIDGE_SKILL);
+        boolean hadNoCeCharge = data.contains(KEY_DOMAIN_SUREHIT_NO_CE_CHARGE);
+        boolean oldNoCeCharge = data.getBoolean(KEY_DOMAIN_SUREHIT_NO_CE_CHARGE);
+        final boolean[] hadPowerSnapshot = new boolean[1];
+        final double[] oldCursePower = new double[1];
+        final double[] oldCursePowerChange = new double[1];
+        player.getCapability(JujutsucraftModVariables.PLAYER_VARIABLES_CAPABILITY, null).ifPresent(vars -> {
+            hadPowerSnapshot[0] = true;
+            oldCursePower[0] = vars.PlayerCursePower;
+            oldCursePowerChange[0] = vars.PlayerCursePowerChange;
+        });
         if (isCopiedTenShadowsRecord(rec)) {
             prepareCopiedTenShadowsState(player, rec);
         }
-        entity.getPersistentData().putDouble("skill", skill);
-        entity.getPersistentData().putDouble("COOLDOWN_TICKS", rec.getDouble("COOLDOWN_TICKS"));
-        entity.getPersistentData().putDouble("skill_domain", Math.floor(skill / 100.0D));
-        DomainActiveProcedure.execute(world, x, y, z, entity);
-        entity.getPersistentData().putDouble("skill_domain", oldDomain);
-        entity.getPersistentData().putDouble("skill", oldSkill);
-        entity.getPersistentData().putDouble("COOLDOWN_TICKS", oldCooldown);
+        try {
+            data.putBoolean(KEY_DOMAIN_SUREHIT_BRIDGE_ACTIVE, true);
+            data.putDouble(KEY_DOMAIN_SUREHIT_BRIDGE_TECHNIQUE, rec.getDouble("techniqueId"));
+            data.putDouble(KEY_DOMAIN_SUREHIT_BRIDGE_SKILL, skill);
+            data.putBoolean(KEY_DOMAIN_SUREHIT_NO_CE_CHARGE, true);
+            data.putDouble("skill", skill);
+            data.putDouble("COOLDOWN_TICKS", rec.getDouble("COOLDOWN_TICKS"));
+            data.putDouble("skill_domain", Math.floor(skill / 100.0D));
+            DomainActiveProcedure.execute(world, x, y, z, entity);
+            emitYutaSureHitSupplementalVfx(world, player, rec);
+        } finally {
+            data.putDouble("skill_domain", oldDomain);
+            data.putDouble("skill", oldSkill);
+            data.putDouble("COOLDOWN_TICKS", oldCooldown);
+            if (hadPowerSnapshot[0]) {
+                player.getCapability(JujutsucraftModVariables.PLAYER_VARIABLES_CAPABILITY, null).ifPresent(vars -> {
+                    vars.PlayerCursePower = oldCursePower[0];
+                    vars.PlayerCursePowerChange = oldCursePowerChange[0];
+                    vars.syncPlayerVariables((Entity)player);
+                });
+            }
+            if (hadBridgeActive) {
+                data.putBoolean(KEY_DOMAIN_SUREHIT_BRIDGE_ACTIVE, oldBridgeActive);
+            } else {
+                data.remove(KEY_DOMAIN_SUREHIT_BRIDGE_ACTIVE);
+            }
+            if (hadBridgeTechnique) {
+                data.putDouble(KEY_DOMAIN_SUREHIT_BRIDGE_TECHNIQUE, oldBridgeTechnique);
+            } else {
+                data.remove(KEY_DOMAIN_SUREHIT_BRIDGE_TECHNIQUE);
+            }
+            if (hadBridgeSkill) {
+                data.putDouble(KEY_DOMAIN_SUREHIT_BRIDGE_SKILL, oldBridgeSkill);
+            } else {
+                data.remove(KEY_DOMAIN_SUREHIT_BRIDGE_SKILL);
+            }
+            if (hadNoCeCharge) {
+                data.putBoolean(KEY_DOMAIN_SUREHIT_NO_CE_CHARGE, oldNoCeCharge);
+            } else {
+                data.remove(KEY_DOMAIN_SUREHIT_NO_CE_CHARGE);
+            }
+        }
+    }
+
+    private static void emitYutaSureHitSupplementalVfx(LevelAccessor world, ServerPlayer player, CompoundTag rec) {
+        if (!(world instanceof ServerLevel level) || player == null || rec == null) {
+            return;
+        }
+        if (!AddonGameRules.yutaSureHitShrineVfx(player)) {
+            return;
+        }
+        if (Math.round(rec.getDouble("techniqueId")) != 1L) {
+            return;
+        }
+        if (!SlashVfxPolicy.isCadenceTick(level.getGameTime())) {
+            return;
+        }
+        CompoundTag data = player.getPersistentData();
+        double radiusMul = data.getDouble("jjkbrp_radius_multiplier");
+        if (Math.abs(radiusMul) < 1.0E-4) {
+            radiusMul = 1.0D;
+        }
+        double baseRadius = data.contains("jjkbrp_base_domain_radius") ? data.getDouble("jjkbrp_base_domain_radius") : DomainAddonUtils.getActualDomainRadius(world, data);
+        double normalizedRadiusMul = SlashVfxPolicy.normalizedRadiusMul(radiusMul);
+        double range = SlashVfxPolicy.scaledRange(baseRadius, radiusMul);
+        Vec3 center = DomainAddonUtils.getDomainCenter((Entity)player);
+        SlashVfxEmitter.emitScaledSlash(level, center, range, normalizedRadiusMul);
     }
 
 
@@ -1601,12 +2283,17 @@ public final class YutaCopyStore {
             case 2: base = 200; break;
             case 3: base = 300; break;
             case 4: base = 400; break;
+            case 5: base = 500; break;
             case 6: base = 600; break;
             case 7: base = 1000; break;
+            case 80: base = 800; break;
             case 8: base = 1900; break;
             case 9: base = 1500; break;
             case 10: base = 2000; break;
             case 11: base = 1100; break;
+            case 120: base = 1200; break;
+            case 130: base = 1300; break;
+            case 140: base = 1400; break;
             case 12:
             case 18: base = 1800; break;
             case 13: base = 3800; break;
@@ -1615,6 +2302,27 @@ public final class YutaCopyStore {
             case 16: base = 2400; break;
             case 17: base = 900; break;
             case 19: base = 700; break;
+            case 21: base = 2100; break;
+            case 22: base = 2200; break;
+            case 23: base = 2300; break;
+            case 25: base = 2500; break;
+            case 26: base = 2600; break;
+            case 27: base = 2700; break;
+            case 28: base = 2800; break;
+            case 29: base = 2900; break;
+            case 30: base = 3000; break;
+            case 31: base = 3100; break;
+            case 32: base = 3200; break;
+            case 33: base = 3300; break;
+            case 34: base = 3400; break;
+            case 35: base = 3500; break;
+            case 36: base = 3600; break;
+            case 37: base = 3700; break;
+            case 41: base = 4100; break;
+            case 42: base = 4200; break;
+            case 43: base = 4300; break;
+            case 44: base = 4400; break;
+            case 46: base = 4600; break;
             default: base = id * 100; break;
         }
         return base + select;
@@ -1694,6 +2402,7 @@ public final class YutaCopyStore {
             case 2 -> "Limitless";
             case 3 -> "Cursed Speech";
             case 4 -> "Disaster Flames";
+            case 5 -> "Copy";
             case 6 -> "Ten Shadows";
             case 7 -> "Blood Manipulation";
             case 8 -> "Projection Sorcery";
@@ -1708,6 +2417,31 @@ public final class YutaCopyStore {
             case 17 -> "Star Rage";
             case 18 -> "Cursed Spirit Manipulation";
             case 19 -> "Mythical Beast Amber";
+            case 21 -> "Yuji Combat";
+            case 22 -> "Jinichi Technique";
+            case 23 -> "Kurourushi";
+            case 25 -> "Smallpox Deity";
+            case 26 -> "Ogi Swordsmanship";
+            case 27 -> "Judgeman";
+            case 28 -> "Angel";
+            case 29 -> "Idle Death Gamble";
+            case 30 -> "Miguel";
+            case 31 -> "New Shadow Style";
+            case 32 -> "Chojuro Technique";
+            case 33 -> "Puppet Manipulation";
+            case 34 -> "Straw Doll Technique";
+            case 35 -> "Moon Dregs";
+            case 36 -> "Tool Manipulation";
+            case 37 -> "Dhruv Shikigami";
+            case 41 -> "Anti-Gravity System";
+            case 42 -> "Cursed Combat";
+            case 43 -> "Rozetsu Technique";
+            case 44 -> "Contractual Re-Creation";
+            case 46 -> "Ranta Technique";
+            case 80 -> "Dagon";
+            case 120 -> "Granite Blast";
+            case 130 -> "Ratio Technique";
+            case 140 -> "Disaster Plants";
             default -> "CT " + id;
         };
     }
@@ -1738,19 +2472,45 @@ public final class YutaCopyStore {
             case 2 -> new int[]{6, 7, 15, 8};
             case 3 -> new int[]{5, 6, 7, 8, 9};
             case 4 -> new int[]{5, 6, 7, 8, 9, 15};
+            case 5 -> new int[]{5, 6, 7};
             case 6 -> new int[]{5, 6, 8, 9, 10, 11, 12, 13, 14, 15};
             case 7 -> new int[]{5, 6, 7, 8, 9, 16, 18, 19};
             case 8 -> new int[]{5, 7, 10, 15, 16};
             case 9 -> new int[]{5, 6, 7, 8, 9, 10, 15, 16};
             case 10 -> new int[]{5, 6, 7, 15};
             case 11 -> new int[]{5};
-            case 12, 18 -> new int[]{5, 10, 15, 16, 17, 18, 19};
+            case 12, 18 -> new int[]{15, 16};
             case 13 -> new int[]{10};
             case 14 -> new int[]{5, 6, 10, 15};
             case 15 -> new int[]{5, 6, 7, 8, 9, 12, 14, 15};
             case 16 -> new int[]{5, 6, 8, 9};
             case 17 -> new int[]{5, 6, 10, 15};
             case 19 -> new int[]{5, 10, 15, 16, 17};
+            case 21 -> new int[]{5, 6, 8, 13, 14, 18, 19};
+            case 22 -> new int[]{4, 5, 6, 7, 8, 10};
+            case 23 -> new int[]{4, 5, 6, 7, 8};
+            case 25 -> new int[]{5, 6};
+            case 26 -> new int[]{5, 11, 12, 13, 14, 15, 19};
+            case 27 -> new int[]{5, 6, 7, 8, 9, 10, 11, 19};
+            case 28 -> new int[]{15};
+            case 29 -> new int[]{4, 5, 6, 7};
+            case 30 -> new int[]{5, 6};
+            case 31 -> new int[]{5, 7};
+            case 32 -> new int[]{5, 9, 10};
+            case 33 -> new int[]{6, 10, 15};
+            case 34 -> new int[]{5, 6, 7};
+            case 35 -> new int[]{5};
+            case 36 -> new int[]{5, 6, 10};
+            case 37 -> new int[]{5, 6, 10};
+            case 41 -> new int[]{5, 10};
+            case 42 -> new int[]{3, 4, 5, 6};
+            case 43 -> new int[]{3, 4, 5, 6, 7};
+            case 44 -> new int[]{5, 10, 11, 15};
+            case 46 -> new int[]{10};
+            case 80 -> new int[]{5, 6, 7, 9, 10};
+            case 120 -> new int[]{5, 6};
+            case 130 -> new int[]{5, 6, 7, 10};
+            case 140 -> new int[]{5, 6, 10, 15};
             default -> new int[]{5, 6, 7};
         };
         for (int selectId : whitelist) {
@@ -1775,6 +2535,7 @@ public final class YutaCopyStore {
             case 2 -> switch (moveSelectId) { case 5 -> "Infinity"; case 6 -> "Blue"; case 7 -> "Red"; case 8 -> "Blue Strike"; case 15 -> "Hollow Purple"; default -> "Limitless Move " + moveSelectId; };
             case 3 -> switch (moveSelectId) { case 5 -> "Cursed Speech"; default -> "Cursed Speech Move " + moveSelectId; };
             case 4 -> switch (moveSelectId) { case 5 -> "Flame Fire"; case 6 -> "Flame Fire 2"; case 7 -> "Ember Insects"; case 8 -> "Flame Fire 3"; case 9 -> "Flame Fire 4"; case 15 -> "Maximum Meteor"; case 20 -> "Coffin of the Iron Mountain"; default -> "Disaster Flames Move " + moveSelectId; };
+            case 5 -> switch (moveSelectId) { case 5 -> "Copied Cursed Speech"; case 6 -> "Dhruv Shikigami"; case 7 -> "Thin Ice Breaker"; default -> "Copy Move " + moveSelectId; };
             case 6 -> tenShadowsWheelMoveName(moveSelectId);
             case 7 -> switch (moveSelectId) { case 5 -> "Slicing Exorcism"; case 6 -> "Convergence"; case 7 -> "Piercing Blood"; case 8 -> "Supernova"; case 9 -> "Flowing Red Scale"; case 16 -> "Blood Wave"; case 18 -> "Wing King"; case 19 -> "Rot Technique"; default -> "Blood Manipulation Move " + moveSelectId; };
             case 8 -> switch (moveSelectId) { case 5 -> "Projection Sorcery"; case 7 -> "Speed Is Power"; case 10 -> "Explode Air"; case 15 -> "Projection Attack"; case 16 -> "Flying Tackle"; default -> "Projection Sorcery Move " + moveSelectId; };
@@ -1788,6 +2549,31 @@ public final class YutaCopyStore {
             case 16 -> switch (moveSelectId) { case 5 -> "Ice Spear"; case 6 -> "Ice Formation"; case 8 -> "Frost Calm"; case 9 -> "Icefall"; default -> "Ice Formation Move " + moveSelectId; };
             case 17 -> switch (moveSelectId) { case 5 -> "Garuda Ball"; case 6 -> "Garuda"; case 10 -> "Star Rage"; case 15 -> "Star Rage"; default -> "Star Rage Move " + moveSelectId; };
             case 19 -> switch (moveSelectId) { case 5 -> "Lightning Strike"; case 10 -> "Turn Up The Volume"; case 15 -> "Mythical Beast Amber"; case 16 -> "Ah"; case 17 -> "Energy Wave"; default -> "Mythical Beast Amber Move " + moveSelectId; };
+            case 21 -> switch (moveSelectId) { case 5 -> "Divergent Fist"; case 6 -> "Manji Kick"; case 8 -> "Piercing Blood"; case 13 -> "Soul Strike"; case 14 -> "Yuji Black Flash"; case 18 -> "Blood Burst"; case 19 -> "Soul Dismantle"; default -> "Yuji Combat Move " + moveSelectId; };
+            case 22 -> switch (moveSelectId) { case 4 -> "Flying Strike"; case 5 -> "Air Shot"; case 6 -> "Air Burst"; case 7 -> "Air Mine"; case 8 -> "Air Volley"; case 10 -> "Maximum Air Shot"; default -> "Jinichi Move " + moveSelectId; };
+            case 23 -> switch (moveSelectId) { case 4 -> "Cockroach Swarm"; case 5 -> "Festering Life Sword"; case 6 -> "Roach Wave"; case 7 -> "Roach Rush"; case 8 -> "Roach Guard"; default -> "Kurourushi Move " + moveSelectId; };
+            case 25 -> switch (moveSelectId) { case 5 -> "Smallpox Coffin"; case 6 -> "Grave Strike"; default -> "Smallpox Deity Move " + moveSelectId; };
+            case 26 -> switch (moveSelectId) { case 5 -> "Blazing Courage"; case 11 -> "Draw Slash"; case 12 -> "Sword Rush"; case 13 -> "Counter Slash"; case 14 -> "Flame Slash"; case 15 -> "Maximum Sword"; case 19 -> "Ogi Finisher"; default -> "Ogi Move " + moveSelectId; };
+            case 27 -> switch (moveSelectId) { case 5 -> "Gavel"; case 6 -> "Judgeman"; case 7 -> "Confiscation"; case 8 -> "Evidence"; case 9 -> "Retrial"; case 10 -> "Executioner Sword"; case 11 -> "Court Strike"; case 19 -> "Death Penalty"; default -> "Judgeman Move " + moveSelectId; };
+            case 28 -> switch (moveSelectId) { case 15 -> "Jacob's Ladder"; default -> "Angel Move " + moveSelectId; };
+            case 29 -> switch (moveSelectId) { case 4 -> "Restless Gambler"; case 5 -> "Private Pure Love Train"; case 6 -> "Door Slam"; case 7 -> "Jackpot Rush"; default -> "Idle Death Gamble Move " + moveSelectId; };
+            case 30 -> switch (moveSelectId) { case 5 -> "Rope Feint"; case 6 -> "Rope Counter"; default -> "Miguel Move " + moveSelectId; };
+            case 31 -> switch (moveSelectId) { case 5 -> "Simple Domain Slash"; case 7 -> "Batto Sword Drawing"; default -> "New Shadow Style Move " + moveSelectId; };
+            case 32 -> switch (moveSelectId) { case 5 -> "Earth Hands"; case 9 -> "Earth Bind"; case 10 -> "Earth Crush"; default -> "Chojuro Move " + moveSelectId; };
+            case 33 -> switch (moveSelectId) { case 6 -> "Cursed Corpse"; case 10 -> "Puppet Rush"; case 15 -> "Puppet Stampede"; default -> "Puppet Move " + moveSelectId; };
+            case 34 -> switch (moveSelectId) { case 5 -> "Resonance"; case 6 -> "Hairpin"; case 7 -> "Straw Doll Nail"; default -> "Straw Doll Move " + moveSelectId; };
+            case 35 -> switch (moveSelectId) { case 5 -> "Moon Dregs"; default -> "Moon Dregs Move " + moveSelectId; };
+            case 36 -> switch (moveSelectId) { case 5 -> "Tool Ride"; case 6 -> "Tool Strike"; case 10 -> "Tool Barrage"; default -> "Tool Manipulation Move " + moveSelectId; };
+            case 37 -> switch (moveSelectId) { case 5 -> "Shikigami Track"; case 6 -> "Shikigami Orbit"; case 10 -> "Dhruv Domain Track"; default -> "Dhruv Move " + moveSelectId; };
+            case 41 -> switch (moveSelectId) { case 5 -> "Anti-Gravity"; case 10 -> "Gravity Crush"; default -> "Anti-Gravity Move " + moveSelectId; };
+            case 42 -> switch (moveSelectId) { case 3 -> "Quick Strike"; case 4 -> "Knockback Strike"; case 5 -> "Combat Rush"; case 6 -> "Heavy Combo"; default -> "Cursed Combat Move " + moveSelectId; };
+            case 43 -> switch (moveSelectId) { case 3 -> "Rozetsu Slash"; case 4 -> "Rozetsu Rush"; case 5 -> "Shikigami Vessel"; case 6 -> "Rozetsu Bind"; case 7 -> "Rozetsu Burst"; default -> "Rozetsu Move " + moveSelectId; };
+            case 44 -> switch (moveSelectId) { case 5 -> "Receipt Summon"; case 10 -> "Contract Drop"; case 11 -> "Truck Receipt"; case 15 -> "House Drop"; default -> "Reggie Move " + moveSelectId; };
+            case 46 -> switch (moveSelectId) { case 10 -> "Paralysis Glare"; default -> "Ranta Move " + moveSelectId; };
+            case 80 -> switch (moveSelectId) { case 5 -> "Death Swarm"; case 6 -> "Shikigami Fish"; case 7 -> "Water Surge"; case 9 -> "Ocean Current"; case 10 -> "Death Swarm Barrage"; default -> "Dagon Move " + moveSelectId; };
+            case 120 -> switch (moveSelectId) { case 5 -> "Granite Blast"; case 6 -> "Granite Burst"; default -> "Granite Blast Move " + moveSelectId; };
+            case 130 -> switch (moveSelectId) { case 5 -> "Ratio Strike"; case 6 -> "Ratio Combo"; case 7 -> "Collapse"; case 10 -> "Overtime"; default -> "Ratio Technique Move " + moveSelectId; };
+            case 140 -> switch (moveSelectId) { case 5 -> "Cursed Bud"; case 6 -> "Wood Root"; case 10 -> "Flower Field"; case 15 -> "Disaster Plant Burst"; default -> "Disaster Plants Move " + moveSelectId; };
             default -> techniqueName(techniqueId) + " Move " + moveSelectId;
         };
     }
@@ -1828,7 +2614,10 @@ public final class YutaCopyStore {
         JujutsucraftModVariables.PlayerVariables vars = player.getCapability(JujutsucraftModVariables.PLAYER_VARIABLES_CAPABILITY, null).orElse(new JujutsucraftModVariables.PlayerVariables());
         CompoundTag data = player.getPersistentData();
         boolean changed = false;
-        if (isVanillaHardcodedCopySelect(vars.PlayerSelectCurseTechnique)) {
+        boolean copiedRuntimeActive = data.getBoolean(KEY_COPY_RUNTIME_ACTIVE)
+            && data.getDouble("skill") != 0.0D
+            && Math.abs(data.getDouble(KEY_COPY_RUNTIME_SKILL) - data.getDouble("skill")) <= 0.001D;
+        if (!copiedRuntimeActive && isVanillaHardcodedCopySelect(vars.PlayerSelectCurseTechnique)) {
             vars.PlayerSelectCurseTechnique = 0.0D;
             vars.PlayerSelectCurseTechniqueName = Component.translatable("jujutsu.technique.attack1").getString();
             vars.PlayerSelectCurseTechniqueCost = 0.0D;
@@ -1839,7 +2628,7 @@ public final class YutaCopyStore {
             vars.OverlayCursePower = "";
             changed = true;
         }
-        if (isVanillaHardcodedCopyRuntime(data.getDouble("skill")) && Math.abs(data.getDouble(KEY_SELECTED) - data.getDouble("skill")) > 0.001D) {
+        if (!copiedRuntimeActive && isVanillaHardcodedCopyRuntime(data.getDouble("skill")) && Math.abs(data.getDouble(KEY_SELECTED) - data.getDouble("skill")) > 0.001D) {
             data.putDouble("skill", 0.0D);
             data.putDouble("effect", 0.0D);
             data.putDouble("COOLDOWN_TICKS", 0.0D);
